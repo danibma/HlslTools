@@ -18,8 +18,9 @@ namespace ShaderTools.LanguageServer.Handlers
             _workspace = workspace;
             _registrationOptions = new SignatureHelpRegistrationOptions
             {
-                DocumentSelector = documentSelector
-            }; ;
+                DocumentSelector = documentSelector,
+                TriggerCharacters = new[] { "(", "," }
+            };
         }
 
         public Task<SignatureHelp> Handle(SignatureHelpParams request, CancellationToken token)

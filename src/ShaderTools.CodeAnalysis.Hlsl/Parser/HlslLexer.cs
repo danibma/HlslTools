@@ -718,6 +718,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 case '.':
                     if (Char.IsDigit(_charReader.Peek()))
                         ReadNumber();
+                    else if (_charReader.Peek() == '.' && _charReader.Peek(2) == '.')
+                    {
+                        _kind = SyntaxKind.DotDotDotToken;
+                        NextChar();
+                        NextChar();
+                        NextChar();
+                    }
                     else
                     {
                         _kind = SyntaxKind.DotToken;

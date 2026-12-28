@@ -50,7 +50,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                     var macroArguments = new MacroArgumentsParser(lexer).ParseArgumentList();
                     ExpandMacros = true;
 
-                    if (macroArguments.Arguments.Count != functionLikeDefine.Parameters.Parameters.Count)
+                    var parameterCount = functionLikeDefine.Parameters.Parameters.Count;
+                    var isVariadic = parameterCount > 0
+                        && functionLikeDefine.Parameters.Parameters[parameterCount - 1].Kind == SyntaxKind.DotDotDotToken;
+
+                    // The variable arguments of a variadic macro can be left out entirely.
+                    var hasCorrectArgumentCount = isVariadic
+                        ? macroArguments.Arguments.Count >= parameterCount - 1
+                        : macroArguments.Arguments.Count == parameterCount;
+
+                    if (!hasCorrectArgumentCount)
                     {
                         expandedTokens = new List<SyntaxToken>
                         {
@@ -69,9 +78,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                         .Select(x => ExpandNestedMacro(new NestedMacroExpansionLexer(x.Tokens)).ToList())
                         .ToList();
 
+                    var argumentTexts = macroArguments.Arguments
+                        .Select(x => x.ToString(true))
+                        .ToList();
+
+                    if (isVariadic)
+                        MergeVariableArguments(argumentTexts, expandedArguments, parameterCount - 1);
+
                     // Replace parameters with possibly-expanded arguments.
                     macroBody = ReplaceParameters(
-                        macroArguments.Arguments.ToList(), expandedArguments,
+                        argumentTexts, expandedArguments,
                         functionLikeDefineDirective.Parameters,
                         functionLikeDefineDirective.Body);
 
@@ -158,8 +174,34 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             return result;
         }
 
+        /// <summary>
+        /// Combines all the arguments that were passed for "..." into a single, comma-separated argument,
+        /// so that __VA_ARGS__ can then be treated like any other macro parameter.
+        /// </summary>
+        private static void MergeVariableArguments(
+            List<string> argumentTexts,
+            List<List<SyntaxToken>> expandedArguments,
+            int firstVariableArgument)
+        {
+            var text = string.Join(", ", argumentTexts.Skip(firstVariableArgument));
+
+            var tokens = new List<SyntaxToken>();
+            for (var i = firstVariableArgument; i < expandedArguments.Count; i++)
+            {
+                if (i > firstVariableArgument)
+                    tokens.Add(SyntaxFactory.ParseToken(","));
+                tokens.AddRange(expandedArguments[i]);
+            }
+
+            argumentTexts.RemoveRange(firstVariableArgument, argumentTexts.Count - firstVariableArgument);
+            argumentTexts.Add(text);
+
+            expandedArguments.RemoveRange(firstVariableArgument, expandedArguments.Count - firstVariableArgument);
+            expandedArguments.Add(tokens);
+        }
+
         private static List<SyntaxToken> ReplaceParameters(
-            List<MacroArgumentSyntax> originalArguments,
+            List<string> argumentTexts,
             List<List<SyntaxToken>> expandedArguments,
             FunctionLikeDefineDirectiveParameterListSyntax parameterList,
             List<SyntaxToken> macroBody)
@@ -172,6 +214,22 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             {
                 var token = macroBody[i];
 
+                // ", ## __VA_ARGS__" doesn't paste anything. It removes the comma if there are no variable arguments.
+                if (token.Kind == SyntaxKind.CommaToken
+                    && i < macroBody.Count - 2
+                    && macroBody[i + 1].Kind == SyntaxKind.HashHashToken
+                    && IsVariableArguments(parameters, macroBody[i + 2]))
+                {
+                    var variableArguments = expandedArguments[parameters.Count - 1];
+                    if (variableArguments.Count > 0)
+                    {
+                        result.Add(token);
+                        result.AddRange(variableArguments);
+                    }
+                    i += 2;
+                    continue;
+                }
+
                 // Do token pasting (##).
                 if (i < macroBody.Count - 2
                     && macroBody[i + 1].Kind == SyntaxKind.HashHashToken
@@ -179,7 +237,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                     && macroBody[i + 2].Kind != SyntaxKind.HashHashToken)
                 {
                     var parameterIndexLeft = FindParameterIndex(parameters, token);
-                    var pastedText = (parameterIndexLeft != -1) ? originalArguments[parameterIndexLeft].ToString(true) : token.Text;
+                    var pastedText = (parameterIndexLeft != -1) ? argumentTexts[parameterIndexLeft] : token.Text;
 
                     while (i < macroBody.Count - 2
                         && macroBody[i + 1].Kind == SyntaxKind.HashHashToken
@@ -187,7 +245,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                         && macroBody[i + 2].Kind != SyntaxKind.HashHashToken)
                     {
                         var parameterIndexRight = FindParameterIndex(parameters, macroBody[i + 2]);
-                        var textRight = (parameterIndexRight != -1) ? originalArguments[parameterIndexRight].ToString(true) : macroBody[i + 2].Text;
+                        var textRight = (parameterIndexRight != -1) ? argumentTexts[parameterIndexRight] : macroBody[i + 2].Text;
                         pastedText += textRight;
                         i += 2;
                     }
@@ -205,7 +263,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                                 var parameterIndex = FindParameterIndex(parameters, macroBody[i + 1]);
                                 if (parameterIndex != -1)
                                 {
-                                    var stringifiedText = "\"" + originalArguments[parameterIndex].ToString(true) + "\"";
+                                    var stringifiedText = "\"" + argumentTexts[parameterIndex] + "\"";
                                     result.Add(SyntaxFactory.ParseToken(stringifiedText));
                                     i++;
                                     break;
@@ -238,13 +296,20 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             return result;
         }
 
+        private static bool IsVariableArguments(SeparatedSyntaxList<SyntaxToken> parameters, SyntaxToken token)
+        {
+            return token.Text == "__VA_ARGS__"
+                && parameters.Count > 0
+                && parameters[parameters.Count - 1].Kind == SyntaxKind.DotDotDotToken;
+        }
+
         private static int FindParameterIndex(SeparatedSyntaxList<SyntaxToken> parameters, SyntaxToken token)
         {
             var parameterIndex = -1;
             for (var index = 0; index < parameters.Count; index++)
             {
                 var parameter = parameters[index];
-                if (parameter.Text == token.Text)
+                if (parameter.Text == token.Text || (index == parameters.Count - 1 && IsVariableArguments(parameters, token)))
                 {
                     parameterIndex = index;
                     break;

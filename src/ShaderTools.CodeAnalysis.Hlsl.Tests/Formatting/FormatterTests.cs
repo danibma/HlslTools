@@ -1280,6 +1280,20 @@ void main()
         }
 
         [Fact]
+        public void CastWithModifiers()
+        {
+            AssertFormat(@"
+void main()
+{
+    float4x4 y = (const   row_major  float4x4)x;
+}", @"
+void main()
+{
+    float4x4 y = (const row_major float4x4) x;
+}", options: new FormattingOptions { Spacing = new SpacingOptions { InsertSpaceAfterCast = true, InsertSpacesWithinParenthesesOfTypeCasts = false } });
+        }
+
+        [Fact]
         public void DeclarationStatementSpacing()
         {
             const string before = @"

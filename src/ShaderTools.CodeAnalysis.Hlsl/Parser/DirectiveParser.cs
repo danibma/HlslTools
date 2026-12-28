@@ -201,33 +201,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             var paramList = new List<SyntaxNodeBase>();
             if (Current.Kind != SyntaxKind.CloseParenToken)
             {
-                if (Current.Kind.IsKeyword())
-                {
-                    paramList.Add(NextToken().WithKind(SyntaxKind.IdentifierToken));
-                }
-                else
-                {
-                    paramList.Add(Match(SyntaxKind.IdentifierToken));
-                }
+                paramList.Add(ParseMacroParameter());
 
-                while (Current.Kind == SyntaxKind.CommaToken)
+                // "..." can only be the last parameter.
+                while (Current.Kind == SyntaxKind.CommaToken && ((SyntaxToken) paramList.Last()).Kind != SyntaxKind.DotDotDotToken)
                 {
                     paramList.Add(Match(SyntaxKind.CommaToken));
-
-                    switch (Current.Kind)
-                    {
-                        case SyntaxKind.IdentifierToken:
-                            paramList.Add(Match(SyntaxKind.IdentifierToken));
-                            break;
-
-                        default:
-                            if (Current.Kind.IsKeyword())
-                            {
-                                paramList.Add(NextToken().WithKind(SyntaxKind.IdentifierToken));
-                                break;
-                            }
-                            goto case SyntaxKind.IdentifierToken;
-                    }
+                    paramList.Add(ParseMacroParameter());
                 }
             }
 
@@ -242,6 +222,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             var eod = ParseEndOfDirective(name.IsMissing);
 
             return new FunctionLikeDefineDirectiveTriviaSyntax(hash, keyword, name, parameters, body, eod, isActive);
+        }
+
+        private SyntaxToken ParseMacroParameter()
+        {
+            if (Current.Kind == SyntaxKind.DotDotDotToken)
+                return NextToken();
+
+            return Current.Kind.IsKeyword()
+                ? NextToken().WithKind(SyntaxKind.IdentifierToken)
+                : Match(SyntaxKind.IdentifierToken);
         }
 
         private DefineDirectiveTriviaSyntax ParseObjectLikeDefineDirective(SyntaxToken hash, SyntaxToken keyword, SyntaxToken name, bool isActive)

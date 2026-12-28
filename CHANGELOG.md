@@ -11,6 +11,11 @@
   - The `RayQuery<RAY_FLAGS>` type (inline raytracing) with its full method set (`TraceRayInline`, `Proceed`, `CommittedStatus`, `Candidate*`/`Committed*` accessors, etc.).
   - Predefined raytracing constants: `RAY_FLAG_*`, `COMMITTED_*`, `CANDIDATE_*` and `HIT_KIND_*`.
   - The `[shader("...")]` and `[maxrecursiondepth(...)]` entry-point attributes.
+- [x] Add the HLSL 2021 `select` intrinsic.
+- [x] Support variadic macros (`#define X(a, ...)` and `__VA_ARGS__`).
+- [x] Allow modifiers in casts, such as `(const float4) x` and `(row_major float4x4) x`.
+- [x] Struct methods can use fields and methods that are declared after them.
+- [x] Show signature help in VS Code when typing `(` or `,`.
 
 ## 1.1.300
 

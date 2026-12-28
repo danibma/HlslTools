@@ -280,6 +280,55 @@ FOO(1)
             Assert.Equal(SyntaxKind.NumericLiteralExpression, addExpr.Right.Kind);
         }
 
+        [Theory]
+        [InlineData("#define CALL(fn, ...) fn(__VA_ARGS__)", "CALL(max, 1, 2)", "max(1,2)")]
+        [InlineData("#define CALL(fn, ...) fn(__VA_ARGS__)", "CALL(foo)", "foo()")]
+        [InlineData("#define CALL(fn, ...) fn(__VA_ARGS__)", "CALL(max, min(1, 2), 3)", "max(min(1,2),3)")]
+        [InlineData("#define WRAP(...) (__VA_ARGS__)", "WRAP(1)", "(1)")]
+        [InlineData("#define WRAP(...) foo(__VA_ARGS__)", "WRAP()", "foo()")]
+        [InlineData("#define MAX_OF(first, ...) max(first, __VA_ARGS__)", "MAX_OF(1, 2)", "max(1,2)")]
+        [InlineData("#define CALL(a, ...) foo(a, ## __VA_ARGS__)", "CALL(1)", "foo(1)")]
+        [InlineData("#define CALL(a, ...) foo(a, ## __VA_ARGS__)", "CALL(1, 2, 3)", "foo(1,2,3)")]
+        [InlineData("#define NAME(...) prefix_ ## __VA_ARGS__", "NAME(a)", "prefix_a")]
+        [InlineData("#define TWO 2\r\n#define CALL(...) foo(__VA_ARGS__)", "CALL(1, TWO)", "foo(1,2)")]
+        [InlineData("#define INNER(a, b) a + b\r\n#define OUTER(...) INNER(__VA_ARGS__)", "OUTER(1, 2)", "1+2")]
+        public void TestVariadicMacro(string define, string reference, string expectedTokens)
+        {
+            var text = define + "\r\nint i = " + reference + ";\r\n";
+            var node = Parse(text);
+
+            TestRoundTripping(node, text);
+
+            var statement = (VariableDeclarationStatementSyntax) node.ChildNodes[0];
+            var value = ((EqualsValueClauseSyntax) statement.Declaration.Variables[0].Initializer).Value;
+            Assert.Equal(expectedTokens, string.Concat(value.DescendantTokens().Select(x => x.Text)));
+        }
+
+        [Fact]
+        public void TestNegNotEnoughArgumentsForVariadicMacro()
+        {
+            const string text = @"
+#define CALL(a, b, ...) foo(a, b, __VA_ARGS__)
+int i = CALL(1);
+";
+            var node = Parse(text);
+
+            TestRoundTripping(node, text, false);
+            VerifyErrorCode(node, DiagnosticId.NotEnoughMacroParameters);
+        }
+
+        [Fact]
+        public void TestNegVariadicParameterMustBeLast()
+        {
+            const string text = @"
+#define CALL(..., a) foo(a)
+";
+            var node = Parse(text);
+
+            TestRoundTripping(node, text, false);
+            VerifyErrorCode(node, DiagnosticId.TokenExpected);
+        }
+
         [Fact]
         public void TestNegNotEnoughParamsOnFunctionLikeMacroReference()
         {

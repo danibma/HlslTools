@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
 {
@@ -399,7 +400,29 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
                 "numPrimitives", "The number of primitives.",
                 new[] { IntrinsicTypes.Void }));
 
+            allFunctions.AddRange(Create3(
+                "select",
+                "Selects between two values, component by component. (Requires HLSL 2021.)",
+                IntrinsicTypes.AllNumericTypes,
+                "condition", "The condition, with one component for each component of the values.",
+                "trueValue", "The value to use where the condition is true.",
+                "falseValue", "The value to use where the condition is false.",
+                overrideParameterTypes1: IntrinsicTypes.AllNumericTypes.Select(GetBoolTypeWithSameShape).ToArray()));
+
             return allFunctions;
+        }
+
+        private static TypeSymbol GetBoolTypeWithSameShape(TypeSymbol numericType)
+        {
+            switch (numericType)
+            {
+                case IntrinsicVectorTypeSymbol vector:
+                    return IntrinsicTypes.GetVectorType(ScalarType.Bool, vector.NumComponents);
+                case IntrinsicMatrixTypeSymbol matrix:
+                    return IntrinsicTypes.GetMatrixType(ScalarType.Bool, matrix.Rows, matrix.Cols);
+                default:
+                    return IntrinsicTypes.Bool;
+            }
         }
     }
 }

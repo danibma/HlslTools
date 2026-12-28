@@ -215,6 +215,15 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         private BoundNode BindFunctionDefinition(FunctionDefinitionSyntax declaration, Symbol parent)
         {
+            return DeclareFunctionDefinition(declaration, parent)();
+        }
+
+        /// <summary>
+        /// Adds the symbol for a function definition, without binding the function's body yet.
+        /// Call the returned function to bind the body.
+        /// </summary>
+        private Func<BoundNode> DeclareFunctionDefinition(FunctionDefinitionSyntax declaration, Symbol parent)
+        {
             BindAttributes(declaration.Attributes);
 
             var boundReturnType = Bind(declaration.ReturnType, x => BindType(x, parent));
@@ -232,7 +241,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 case SyntaxKind.QualifiedDeclarationName:
                     containerSymbol = LookupContainer(((QualifiedDeclarationNameSyntax) declaration.Name).Left);
                     if (containerSymbol == null)
-                        return new BoundErrorNode();
+                        return () => new BoundErrorNode();
                     isQualifiedName = true;
                     functionOwner = containerSymbol;
                     break;
@@ -277,12 +286,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 functionBinder = new ContainedFunctionBinder(_sharedBinderState, functionBinder, containerSymbol.Binder, functionSymbol);
 
             var boundParameters = BindParameters(declaration.ParameterList, functionBinder, functionSymbol);
-            var boundBody = functionBinder.Bind(declaration.Body, x => functionBinder.BindBlock(x, functionSymbol));
 
-            if (boundReturnType.Type != IntrinsicTypes.Void && !ReturnStatementWalker.ContainsReturnStatement(boundBody))
-                Diagnostics.Report(declaration.Name.SourceRange, DiagnosticId.ReturnExpected, functionSymbol.Name);
+            return () =>
+            {
+                var boundBody = functionBinder.Bind(declaration.Body, x => functionBinder.BindBlock(x, functionSymbol));
 
-            return new BoundFunctionDefinition(functionSymbol, boundReturnType, boundParameters.ToImmutableArray(), boundBody);
+                if (boundReturnType.Type != IntrinsicTypes.Void && !ReturnStatementWalker.ContainsReturnStatement(boundBody))
+                    Diagnostics.Report(declaration.Name.SourceRange, DiagnosticId.ReturnExpected, functionSymbol.Name);
+
+                return new BoundFunctionDefinition(functionSymbol, boundReturnType, boundParameters.ToImmutableArray(), boundBody);
+            };
         }
 
         private sealed class ReturnStatementWalker : BoundTreeWalker
@@ -386,7 +399,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 AddSymbol(structSymbol, declaration.Name?.SourceRange ?? declaration.SourceRange);
             }
 
-            var members = new List<BoundNode>();
+            var members = new BoundNode[declaration.Members.Count];
 
             // Bit of a hack - need to add member symbols to structSymbol as we go, otherwise (for example)
             // static methods defined inline in a struct won't be able to see struct members.
@@ -404,26 +417,32 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 }
             };
 
-            foreach (var memberSyntax in declaration.Members)
+            // A method body can use members that are declared after it, so bind the bodies once all members are known.
+            var methodBodies = new List<Action>();
+
+            for (var i = 0; i < declaration.Members.Count; i++)
             {
-                switch (memberSyntax.Kind)
+                var index = i;
+                switch (declaration.Members[i])
                 {
-                    case SyntaxKind.VariableDeclarationStatement:
-                        members.Add(structBinder.Bind((VariableDeclarationStatementSyntax) memberSyntax, x => structBinder.BindField(x, structSymbol)));
-                        addMemberSymbols();
+                    case VariableDeclarationStatementSyntax field:
+                        members[index] = structBinder.Bind(field, x => structBinder.BindField(x, structSymbol));
                         break;
-                    case SyntaxKind.FunctionDeclaration:
-                        members.Add(structBinder.Bind((FunctionDeclarationSyntax) memberSyntax, x => structBinder.BindFunctionDeclaration(x, structSymbol)));
-                        addMemberSymbols();
+                    case FunctionDeclarationSyntax method:
+                        members[index] = structBinder.Bind(method, x => structBinder.BindFunctionDeclaration(x, structSymbol));
                         break;
-                    case SyntaxKind.FunctionDefinition:
-                        members.Add(structBinder.Bind((FunctionDefinitionSyntax) memberSyntax, x => structBinder.BindFunctionDefinition(x, structSymbol)));
-                        addMemberSymbols();
+                    case FunctionDefinitionSyntax method:
+                        var bindBody = structBinder.DeclareFunctionDefinition(method, structSymbol);
+                        methodBodies.Add(() => members[index] = structBinder.Bind(method, x => bindBody()));
                         break;
                 }
+                addMemberSymbols();
             }
 
-            return new BoundStructType(structSymbol, members.ToImmutableArray());
+            foreach (var bindMethodBody in methodBodies)
+                bindMethodBody();
+
+            return new BoundStructType(structSymbol, members.Where(x => x != null).ToImmutableArray());
         }
 
         private BoundMultipleVariableDeclarations BindField(VariableDeclarationStatementSyntax variableDeclarationStatementSyntax, TypeSymbol parentType)
