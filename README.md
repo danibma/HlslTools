@@ -1,5 +1,25 @@
 # HLSL Tools for Visual Studio [![Join the chat at https://gitter.im/tgjones/HlslTools](https://badges.gitter.im/tgjones/HlslTools.svg)](https://gitter.im/tgjones/HlslTools) [![Build Status](https://dev.azure.com/timjones/HlslTools/_apis/build/status/tgjones.HlslTools?branchName=master)](https://dev.azure.com/timjones/HlslTools/_build/latest?definitionId=3&branchName=master)
 
+> **This is a fork of [tgjones/HlslTools](https://github.com/tgjones/HlslTools)** that adds support for newer HLSL features.
+> The Marketplace link below installs the original extension, not this fork.
+
+### What this fork adds
+
+* **HLSL 2021 templates**: template functions, structs and methods, with default arguments, specializations and argument
+  deduction. Completion, Quick Info, find references and formatting work with them too.
+* **Templated buffer access**: `Load<T>` and `Store<T>` on byte address buffers, and `sizeof`.
+* **Descriptor heaps**: `ResourceDescriptorHeap` and `SamplerDescriptorHeap` (Shader Model 6.6).
+* **DirectX Raytracing**: `TraceRay`, `RayQuery` and the related intrinsics, constants and attributes.
+* **Other DXC features**: `uint32_t`, `int32_t` and `float32_t` types, Shader Model 6.5 wave intrinsics, and `select`.
+* **Preprocessor**: `#pragma once` and variadic macros (`__VA_ARGS__`).
+* **Fixes**: modifiers in casts, such as `(const float4) x`, and struct methods that use members declared after them.
+
+Known limitations: code that depends on a template parameter isn't checked for errors, and `enum`, `using`, `auto`,
+operator overloads and variadic templates aren't supported yet.
+
+The raytracing and other DXC features are by [@alelievr](https://github.com/alelievr/HlslTools), and several of the fixes are
+based on theirs too. Parts of the template support are based on work by [@Gistix](https://github.com/Gistix/HlslTools).
+
 *This extension is for Visual Studio 2019 / 2022. [Go here for the Visual Studio Code extension](https://github.com/tgjones/HlslTools/tree/master/src/ShaderTools.VSCode).*
 
 HLSL Tools is a Visual Studio 2019 / 2022 extension that provides enhanced support for editing High Level Shading Language (HLSL) files.
