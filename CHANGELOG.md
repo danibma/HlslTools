@@ -20,6 +20,7 @@
   - `Load<T>` and `Store<T>` for byte address buffers, `sizeof`, and `>>` at the end of nested template arguments.
   - Completion, hover, signature help, find references and formatting work with templates. Code that depends on a template parameter isn't checked for errors.
 - [x] Show signature help in VS Code when typing `(` or `,`.
+- [x] Support the Shader Model 6.6 `ResourceDescriptorHeap` and `SamplerDescriptorHeap` globals.
 
 ## 1.1.300
 

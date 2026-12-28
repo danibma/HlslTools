@@ -69,6 +69,11 @@
         BuiltInTriangleIntersectionAttributes,
         RayDesc,
         RaytracingAccelerationStructure,
-        RayQuery
+        RayQuery,
+
+        ResourceDescriptorHeap,
+        SamplerDescriptorHeap,
+        ResourceDescriptorHeapElement,
+        SamplerDescriptorHeapElement
     }
 }

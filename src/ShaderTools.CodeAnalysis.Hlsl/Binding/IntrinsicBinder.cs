@@ -16,6 +16,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 .Cast<Symbol>()
                 .Union(IntrinsicSemantics.AllSemantics)
                 .Union(IntrinsicConstants.AllConstants)
+                .Union(IntrinsicDescriptorHeaps.AllHeaps)
                 .Union(IntrinsicTypes.AllTypes)
                 .Union(IntrinsicNumericConstructors.AllFunctions)
                 .GroupBy(x => x.Name)

@@ -119,6 +119,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
                                 return true;
                         }
                     }
+
+                    if (leftIntrinsicType.PredefinedType == PredefinedObjectType.ResourceDescriptorHeapElement)
+                        return IsDescriptorHeapResource(rightIntrinsicType.PredefinedType);
+
+                    if (leftIntrinsicType.PredefinedType == PredefinedObjectType.SamplerDescriptorHeapElement)
+                        return rightIntrinsicType.PredefinedType == PredefinedObjectType.SamplerState
+                            || rightIntrinsicType.PredefinedType == PredefinedObjectType.SamplerComparisonState;
                 }
                 return false;
             }
@@ -196,6 +203,51 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
                 return true;
 
             return false;
+        }
+
+        /// <summary>
+        /// Whether a type can be initialized from an element of <c>ResourceDescriptorHeap</c>.
+        /// </summary>
+        private static bool IsDescriptorHeapResource(PredefinedObjectType type)
+        {
+            switch (type)
+            {
+                case PredefinedObjectType.Texture1D:
+                case PredefinedObjectType.Texture1DArray:
+                case PredefinedObjectType.Texture2D:
+                case PredefinedObjectType.Texture2DArray:
+                case PredefinedObjectType.Texture3D:
+                case PredefinedObjectType.TextureCube:
+                case PredefinedObjectType.TextureCubeArray:
+                case PredefinedObjectType.Texture2DMS:
+                case PredefinedObjectType.Texture2DMSArray:
+                case PredefinedObjectType.RWTexture1D:
+                case PredefinedObjectType.RWTexture1DArray:
+                case PredefinedObjectType.RWTexture2D:
+                case PredefinedObjectType.RWTexture2DArray:
+                case PredefinedObjectType.RWTexture3D:
+                case PredefinedObjectType.RasterizerOrderedTexture1D:
+                case PredefinedObjectType.RasterizerOrderedTexture1DArray:
+                case PredefinedObjectType.RasterizerOrderedTexture2D:
+                case PredefinedObjectType.RasterizerOrderedTexture2DArray:
+                case PredefinedObjectType.RasterizerOrderedTexture3D:
+                case PredefinedObjectType.Buffer:
+                case PredefinedObjectType.RWBuffer:
+                case PredefinedObjectType.RasterizerOrderedBuffer:
+                case PredefinedObjectType.ByteAddressBuffer:
+                case PredefinedObjectType.RWByteAddressBuffer:
+                case PredefinedObjectType.RasterizerOrderedByteAddressBuffer:
+                case PredefinedObjectType.StructuredBuffer:
+                case PredefinedObjectType.RWStructuredBuffer:
+                case PredefinedObjectType.RasterizerOrderedStructuredBuffer:
+                case PredefinedObjectType.AppendStructuredBuffer:
+                case PredefinedObjectType.ConsumeStructuredBuffer:
+                case PredefinedObjectType.ConstantBuffer:
+                case PredefinedObjectType.RaytracingAccelerationStructure:
+                    return true;
+                default:
+                    return false;
+            }
         }
 
         public static bool IsIntrinsicNumericType(this TypeSymbol type)
