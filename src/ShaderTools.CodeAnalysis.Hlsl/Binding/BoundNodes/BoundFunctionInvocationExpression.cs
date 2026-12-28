@@ -9,15 +9,21 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
 {
     internal sealed class BoundFunctionInvocationExpression : BoundExpression
     {
-        public BoundFunctionInvocationExpression(FunctionInvocationExpressionSyntax syntax, ImmutableArray<BoundExpression> arguments, OverloadResolutionResult<FunctionSymbolSignature> result)
+        public BoundFunctionInvocationExpression(FunctionInvocationExpressionSyntax syntax, ImmutableArray<BoundExpression> arguments, OverloadResolutionResult<FunctionSymbolSignature> result, TypeSymbol dependentType = null)
             : base(BoundNodeKind.FunctionInvocationExpression)
         {
             Syntax = syntax;
             Arguments = arguments;
             Result = result;
+            DependentType = dependentType;
         }
 
-        public override TypeSymbol Type => Symbol == null ? TypeFacts.Unknown : Symbol.ReturnType;
+        /// <summary>
+        /// Set if the function that is called depends on the arguments of a template.
+        /// </summary>
+        public TypeSymbol DependentType { get; }
+
+        public override TypeSymbol Type => DependentType ?? (Symbol == null ? TypeFacts.Unknown : Symbol.ReturnType.GetUnderlyingType());
 
         public FunctionSymbol Symbol => Result.Selected?.Signature.Symbol ?? Result.Candidates.FirstOrDefault()?.Signature.Symbol;
 
@@ -32,7 +38,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
             if (newArguments == Arguments && result == Result)
                 return this;
 
-            return new BoundFunctionInvocationExpression(Syntax, newArguments, result);
+            return new BoundFunctionInvocationExpression(Syntax, newArguments, result, DependentType);
         }
 
         public override string ToString()

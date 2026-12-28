@@ -9,14 +9,17 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
         public BoundExpression Expression { get; }
         public OverloadResolutionResult<UnaryOperatorSignature> Result { get; }
 
-        public override TypeSymbol Type => Result.Selected == null ? TypeFacts.Unknown : Result.Selected.Signature.ReturnType;
+        private readonly TypeSymbol _dependentType;
 
-        public BoundUnaryExpression(UnaryOperatorKind operatorKind, BoundExpression expression, OverloadResolutionResult<UnaryOperatorSignature> result)
+        public override TypeSymbol Type => _dependentType ?? (Result.Selected == null ? TypeFacts.Unknown : Result.Selected.Signature.ReturnType);
+
+        public BoundUnaryExpression(UnaryOperatorKind operatorKind, BoundExpression expression, OverloadResolutionResult<UnaryOperatorSignature> result, TypeSymbol dependentType = null)
             : base(BoundNodeKind.UnaryExpression)
         {
             OperatorKind = operatorKind;
             Expression = expression;
             Result = result;
+            _dependentType = dependentType;
         }
     }
 }

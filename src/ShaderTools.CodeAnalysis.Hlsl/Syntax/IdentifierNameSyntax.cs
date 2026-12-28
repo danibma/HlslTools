@@ -7,6 +7,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
 {
     public sealed partial class IdentifierNameSyntax : NameSyntax
     {
+        public IdentifierNameSyntax(SyntaxToken name)
+            : this(name, null)
+        {
+        }
+
         public override IdentifierNameSyntax GetUnqualifiedName()
         {
             return this;

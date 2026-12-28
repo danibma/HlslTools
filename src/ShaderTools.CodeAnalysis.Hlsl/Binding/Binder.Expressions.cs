@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Immutable;
-using System.Diagnostics;
 using System.Linq;
 using ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes;
 using ShaderTools.CodeAnalysis.Hlsl.Binding.Signatures;
@@ -93,6 +92,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                     return BindElementAccessExpression((ElementAccessExpressionSyntax) node);
                 case SyntaxKind.ArrayInitializerExpression:
                     return BindArrayInitializerExpression((ArrayInitializerExpressionSyntax) node);
+                case SyntaxKind.SizeofExpression:
+                    return BindSizeofExpression((SizeofExpressionSyntax) node);
                 case SyntaxKind.CompileExpression:
                     return BindCompileExpression((CompileExpressionSyntax) node);
                 default:
@@ -123,7 +124,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             if (anyErrors)
                 return new BoundElementAccessExpression(target, index, OverloadResolutionResult<IndexerSymbolSignature>.None);
 
+            var elementType = GetDependentElementType(target.Type);
+            if (elementType != null)
+                return new BoundElementAccessExpression(target, index, OverloadResolutionResult<IndexerSymbolSignature>.None, elementType);
+
             var result = LookupIndexer(target.Type, indexTypes);
+
+            if (result.Best == null && (target.Type.IsDependent() || index.Type.IsDependent()))
+                return new BoundElementAccessExpression(target, index, OverloadResolutionResult<IndexerSymbolSignature>.None, TypeFacts.Dependent);
 
             if (result.Best == null)
             {
@@ -143,6 +151,25 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             var convertedIndex = BindArgument(index, result, 0, syntax.Index.SourceRange);
 
             return new BoundElementAccessExpression(target, convertedIndex, result);
+        }
+
+        /// <summary>
+        /// Gets the type of the elements of "vector&lt;T, 3>" and "matrix&lt;T, 3, 3>".
+        /// </summary>
+        private static TypeSymbol GetDependentElementType(TypeSymbol type)
+        {
+            if (!(type is DependentTypeSymbol dependentType))
+                return null;
+
+            switch (dependentType.DependentKind)
+            {
+                case DependentTypeKind.Vector:
+                    return dependentType.Arguments[0].Type;
+                case DependentTypeKind.Matrix:
+                    return TemplateFacts.CreateVectorType(dependentType.Arguments[0], dependentType.Arguments[2]);
+                default:
+                    return null;
+            }
         }
 
         private BoundExpression BindConditionalExpression(ConditionalExpressionSyntax node)
@@ -169,6 +196,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
             var leftType = boundLeft.Type;
             var rightType = boundRight.Type;
+
+            if (leftType.IsDependent() || rightType.IsDependent())
+                return new BoundBinaryExpression(operatorKind, boundLeft, boundRight, OverloadResolutionResult<BinaryOperatorSignature>.None,
+                    GetDependentBinaryType(operatorKind, leftType, rightType));
 
             var requiresNumericType = operatorKind.RequiresNumericTypes();
             var requiresIntegralType = operatorKind.RequiresIntegralTypes();
@@ -200,6 +231,24 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             return new BoundBinaryExpression(operatorKind, convertedLeft, convertedRight, result);
         }
 
+        private static TypeSymbol GetDependentBinaryType(BinaryOperatorKind operatorKind, TypeSymbol leftType, TypeSymbol rightType)
+        {
+            switch (operatorKind)
+            {
+                case BinaryOperatorKind.Less:
+                case BinaryOperatorKind.Greater:
+                case BinaryOperatorKind.LessEqual:
+                case BinaryOperatorKind.GreaterEqual:
+                case BinaryOperatorKind.Equal:
+                case BinaryOperatorKind.NotEqual:
+                case BinaryOperatorKind.LogicalAnd:
+                case BinaryOperatorKind.LogicalOr:
+                    return TypeFacts.Dependent;
+                default:
+                    return leftType.Equals(rightType) ? leftType : TypeFacts.Dependent;
+            }
+        }
+
         private static bool ValidateTypeForBinaryExpression(TypeSymbol type,
             bool requiresIntegralType, bool requiresNumericType)
         {
@@ -220,7 +269,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
         private BoundExpression BindCastExpression(CastExpressionSyntax syntax)
         {
             var boundTargetType = Bind(syntax.Type, x => BindType(x, null));
-            var targetType = BindArrayRankSpecifiers(syntax.ArrayRankSpecifiers, boundTargetType.TypeSymbol);
+            var targetType = BindArrayRankSpecifiers(syntax.ArrayRankSpecifiers, boundTargetType.TypeSymbol).GetUnderlyingType();
 
             return BindConversion(syntax.SourceRange, Bind(syntax.Expression, BindExpression), targetType);
         }
@@ -326,25 +375,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         private BoundExpression BindQualifiedName(QualifiedNameSyntax node)
         {
-            var container = LookupContainer(node.Left);
-
-            if (container == null)
-                return new BoundErrorExpression();
-
-            var symbols = container.Members.OfType<VariableSymbol>()
-                .Where(x => x.Name == node.Right.Name.Text)
-                .ToImmutableArray();
-
-            if (symbols.Length == 0)
-            {
-                Diagnostics.ReportVariableNotDeclared(node.Right.Name);
-                return new BoundErrorExpression();
-            }
-
-            if (symbols.Length > 1)
-                Diagnostics.ReportAmbiguousName(node.Right.Name, symbols);
-
-            return Bind(node.Right, x => new BoundVariableExpression(symbols.First()));
+            return BindQualifiedMember(node, false, true);
         }
 
         private BoundExpression BindPrefixUnaryExpression(PrefixUnaryExpressionSyntax node)
@@ -370,6 +401,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
             if (expression.Type.IsError())
                 return new BoundUnaryExpression(operatorKind, expression, OverloadResolutionResult<UnaryOperatorSignature>.None);
+
+            if (expression.Type.IsDependent())
+                return new BoundUnaryExpression(operatorKind, expression, OverloadResolutionResult<UnaryOperatorSignature>.None,
+                    operatorKind == UnaryOperatorKind.LogicalNot ? TypeFacts.Dependent : expression.Type);
 
             var result = LookupUnaryOperator(operatorKind, expression);
             if (result.Best == null)
@@ -397,10 +432,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             var argumentTypes = boundArguments.Select(a => a.Type).ToImmutableArray();
 
             var typeSymbol = BindType(syntax.Type, null).TypeSymbol;
-            Debug.Assert(typeSymbol.IsError() == false);
 
-            var anyErrorsInArguments = argumentTypes.Any(a => a.IsError());
-            if (anyErrorsInArguments)
+            // Constructors with dependent types can only be checked when the template is used.
+            if (typeSymbol.IsError() || typeSymbol.IsDependent() || argumentTypes.Any(a => a.IsError() || a.IsDependent()))
                 return new BoundNumericConstructorInvocationExpression(syntax, typeSymbol, boundArguments, OverloadResolutionResult<FunctionSymbolSignature>.None);
 
             var result = LookupNumericConstructor(typeSymbol, argumentTypes);
@@ -421,15 +455,38 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 }
                 else
                 {
-                    var symbol1 = result.Selected.Signature.Symbol;
-                    var symbol2 = result.Candidates.First(c => !c.Signature.Symbol.Equals(symbol1)).Signature.Symbol;
-                    Diagnostics.ReportAmbiguousInvocation(syntax.SourceRange, symbol1, symbol2, argumentTypes);
+                    ReportAmbiguousInvocation(syntax, result, argumentTypes);
                 }
             }
 
             var convertedArguments = boundArguments.Select((a, i) => BindArgument(a, result, i, syntax.ArgumentList.Arguments[i].SourceRange)).ToImmutableArray();
 
             return new BoundNumericConstructorInvocationExpression(syntax, typeSymbol, convertedArguments, result);
+        }
+
+        private void ReportAmbiguousInvocation(ExpressionSyntax syntax, OverloadResolutionResult<FunctionSymbolSignature> result, ImmutableArray<TypeSymbol> argumentTypes)
+        {
+            var symbol1 = result.Selected.Signature.Symbol;
+
+            // Different templates can look the same once their arguments are known.
+            var symbol2 = result.Candidates.FirstOrDefault(c => !c.Signature.Symbol.Equals(symbol1))?.Signature.Symbol ?? symbol1;
+
+            Diagnostics.ReportAmbiguousInvocation(syntax.SourceRange, symbol1, symbol2, argumentTypes);
+        }
+
+        /// <summary>
+        /// Gets the type of a call that depends on template arguments. The overload that will be called might not be known yet.
+        /// </summary>
+        private static TypeSymbol GetDependentInvocationType(OverloadResolutionResult<FunctionSymbolSignature> result)
+        {
+            if (result.Best != null)
+                return result.Best.Signature.ReturnType.GetUnderlyingType();
+
+            if (result.Selected == null)
+                return TypeFacts.Dependent;
+
+            var returnTypes = result.Candidates.Select(x => x.Signature.ReturnType).ToList();
+            return returnTypes.All(x => x.Equals(returnTypes[0])) ? returnTypes[0] : TypeFacts.Dependent;
         }
 
         private ImmutableArray<BoundExpression> BindArgumentList(ArgumentListSyntax syntax)
@@ -441,17 +498,29 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
         {
             var target = Bind(syntax.Target, BindExpression);
             var name = syntax.Name;
+            var templateArguments = BindTemplateArguments(syntax.TemplateArgumentList);
             var arguments = BindArgumentList(syntax.ArgumentList);
             var argumentTypes = arguments.Select(a => a.Type).ToImmutableArray();
 
             // To avoid cascading errors, we'll return a node that isn't bound to
             // any method if we couldn't resolve our target or any of our arguments.
 
-            var anyErrors = target.Type.IsError() || argumentTypes.Any(a => a.IsError());
+            var anyErrors = target.Type.IsError() || argumentTypes.Any(a => a.IsError()) || HasErrors(templateArguments);
             if (anyErrors)
                 return new BoundMethodInvocationExpression(syntax, target, arguments, OverloadResolutionResult<FunctionSymbolSignature>.None);
 
-            var result = LookupMethod(target.Type, name, argumentTypes);
+            var result = LookupMethod(target.Type, name, templateArguments, argumentTypes);
+
+            if (target.Type.IsDependent() || argumentTypes.Any(x => x.IsDependent()))
+            {
+                var dependentType = GetDependentInvocationType(result);
+
+                // The return type of methods like "Texture2D<T>.Gather" depends on T, but isn't T.
+                if (target.Type is IntrinsicObjectTypeSymbol && target.Type.IsDependent() && !dependentType.IsDependent() && dependentType != IntrinsicTypes.Void)
+                    dependentType = TypeFacts.Dependent;
+
+                return new BoundMethodInvocationExpression(syntax, target, arguments, result, dependentType);
+            }
 
             if (result.Best == null)
             {
@@ -469,9 +538,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 }
                 else
                 {
-                    var symbol1 = result.Selected.Signature.Symbol;
-                    var symbol2 = result.Candidates.First(c => !c.Signature.Symbol.Equals(symbol1)).Signature.Symbol;
-                    Diagnostics.ReportAmbiguousInvocation(syntax.SourceRange, symbol1, symbol2, argumentTypes);
+                    ReportAmbiguousInvocation(syntax, result, argumentTypes);
                 }
             }
 
@@ -491,10 +558,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                     OverloadResolutionResult<FunctionSymbolSignature>.None);
 
             var name = syntax.Name;
+            var templateArguments = BindTemplateArguments(name.GetUnqualifiedName().TemplateArgumentList);
             var boundArguments = BindArgumentList(syntax.ArgumentList);
             var argumentTypes = boundArguments.Select(a => a.Type).ToImmutableArray();
 
-            var anyErrorsInArguments = argumentTypes.Any(a => a.IsError());
+            var anyErrorsInArguments = argumentTypes.Any(a => a.IsError()) || HasErrors(templateArguments);
             if (anyErrorsInArguments)
                 return new BoundFunctionInvocationExpression(syntax, boundArguments, OverloadResolutionResult<FunctionSymbolSignature>.None);
 
@@ -514,7 +582,32 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                     throw new InvalidOperationException();
             }
 
-            var result = (containerSymbol?.Binder ?? this).LookupFunction(actualName, argumentTypes);
+            // "T(x)" converts to the type.
+            if (containerSymbol == null && name is IdentifierNameSyntax typeName && templateArguments == null && !LookupSymbols<FunctionSymbol>(actualName).Any())
+            {
+                var type = LookupTypeSymbol(actualName).FirstOrDefault();
+                if (type != null && (type.IsDependent() || type.GetUnderlyingType() is IntrinsicNumericTypeSymbol))
+                {
+                    var boundName = Bind(typeName, x => new BoundName(type));
+                    return new BoundFunctionInvocationExpression(syntax, boundArguments, OverloadResolutionResult<FunctionSymbolSignature>.None, boundName.Type.GetUnderlyingType());
+                }
+            }
+
+            var isDependent = argumentTypes.Any(x => x.IsDependent());
+
+            OverloadResolutionResult<FunctionSymbolSignature> result;
+            if (containerSymbol is TypeSymbol containerType && containerType.IsDependent())
+            {
+                isDependent = true;
+                result = LookupMethod(containerType, actualName, templateArguments, argumentTypes);
+            }
+            else
+            {
+                result = (containerSymbol?.Binder ?? this).LookupFunction(actualName, templateArguments, argumentTypes);
+            }
+
+            if (isDependent)
+                return new BoundFunctionInvocationExpression(syntax, boundArguments, result, GetDependentInvocationType(result));
 
             if (result.Best == null)
             {
@@ -532,15 +625,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 }
                 else
                 {
-                    var symbol1 = result.Selected.Signature.Symbol;
-                    var symbol2 = result.Candidates.First(c => !c.Signature.Symbol.Equals(symbol1)).Signature.Symbol;
-                    Diagnostics.ReportAmbiguousInvocation(syntax.SourceRange, symbol1, symbol2, argumentTypes);
+                    ReportAmbiguousInvocation(syntax, result, argumentTypes);
                 }
             }
 
             var convertedArguments = boundArguments.Select((a, i) => BindArgument(a, result, i, syntax.ArgumentList.Arguments[i].SourceRange)).ToImmutableArray();
 
             return new BoundFunctionInvocationExpression(syntax, convertedArguments, result);
+        }
+
+        private static bool HasErrors(ImmutableArray<TemplateArgument>? templateArguments)
+        {
+            return templateArguments != null && templateArguments.Value.Any(x => x.Type != null && x.Type.IsError());
         }
 
         private BoundExpression BindArgument<T>(BoundExpression expression, OverloadResolutionResult<T> result, int argumentIndex, SourceRange diagnosticSpan)
@@ -578,6 +674,23 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             }
 
             var fieldSymbols = LookupField(target.Type, name).ToImmutableArray();
+
+            if (fieldSymbols.Length == 0 && target.Type.IsDependent())
+            {
+                // Swizzles.
+                if (GetDependentElementType(target.Type) is TypeSymbol elementType
+                    && ((DependentTypeSymbol) target.Type).DependentKind == DependentTypeKind.Vector
+                    && name.Text.Length <= 4
+                    && name.Text.All(x => "xyzwrgba".IndexOf(x) >= 0))
+                {
+                    var swizzleType = name.Text.Length == 1
+                        ? elementType
+                        : TemplateFacts.CreateVectorType(TemplateArgument.FromType(elementType), TemplateArgument.FromValue(name.Text.Length));
+                    return new BoundFieldExpression(target, new FieldSymbol(name.Text, string.Empty, target.Type, swizzleType));
+                }
+
+                return new BoundErrorExpression(TypeFacts.Dependent);
+            }
 
             if (fieldSymbols.Length == 0)
             {

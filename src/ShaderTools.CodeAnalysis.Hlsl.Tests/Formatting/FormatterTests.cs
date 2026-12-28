@@ -1040,6 +1040,33 @@ void Bar ( int x )
         }
 
         [Fact]
+        public void TemplatedMethodCallSpacing()
+        {
+            AssertFormat(
+                "ByteAddressBuffer b;\r\nvoid main()\r\n{\r\n    float4 a = b.Load < float4 > (0);\r\n}",
+                "ByteAddressBuffer b;\r\nvoid main()\r\n{\r\n    float4 a = b.Load<float4>(0);\r\n}");
+        }
+
+        [Theory]
+        [InlineData("template < typename T,int N = 3 , typename U=T >\nstruct S\n{\n    T x;\n};", "template<typename T, int N = 3, typename U = T>\nstruct S\n{\n    T x;\n};")]
+        [InlineData("template<typename T>   T F( T x )\n{\n    return x;\n}", "template<typename T> T F(T x)\n{\n    return x;\n}")]
+        [InlineData("template<typename T>\n[numthreads(1, 1, 1)]\ninline T F(T x);", "template<typename T>\n[numthreads(1, 1, 1)]\ninline T F(T x);")]
+        [InlineData("template <typename T> struct S ;\ntemplate< > struct S < int >\n{\n};", "template<typename T> struct S;\ntemplate<> struct S<int>\n{\n};")]
+        [InlineData("struct S\n{\n        template<typename T>\n    T F() { }\n};", "struct S\n{\n    template<typename T>\n    T F()\n    {\n    }\n};")]
+        [InlineData("S < S < int >> x;", "S<S<int>> x;")]
+        [InlineData("S < int [ 2 ] > x;\nRWStructuredBuffer< int[2] > b;", "S<int[2]> x;\nRWStructuredBuffer<int[2]> b;")]
+        [InlineData("S<S<int> > x;", "S<S<int>> x;")]
+        [InlineData("template<typename T>\nvoid F()\n{\n    uint x = sizeof ( T ) + F < T > ( );\n    typename   T::Type y;\n}", "template<typename T>\nvoid F()\n{\n    uint x = sizeof(T) + F<T>();\n    typename T::Type y;\n}")]
+        [InlineData("vector< float,N > v;\nmatrix <float ,2,N> m;", "vector<float, N> v;\nmatrix<float, 2, N> m;")]
+        public void Templates(string before, string after)
+        {
+            before = before.Replace("\n", "\r\n");
+            after = after.Replace("\n", "\r\n");
+            AssertFormat(before, after);
+            AssertFormat(after, after);
+        }
+
+        [Fact]
         public void FunctionCallSpacing()
         {
             const string before = @"

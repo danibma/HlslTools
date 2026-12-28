@@ -4,6 +4,7 @@ using System.Collections.Immutable;
 using System.Linq;
 using ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes;
 using ShaderTools.CodeAnalysis.Hlsl.Binding.Signatures;
+using ShaderTools.CodeAnalysis.Hlsl.Compilation;
 using ShaderTools.CodeAnalysis.Hlsl.Diagnostics;
 using ShaderTools.CodeAnalysis.Hlsl.Symbols;
 using ShaderTools.CodeAnalysis.Hlsl.Syntax;
@@ -16,6 +17,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
     {
         private void AddSymbol(Symbol symbol, SourceRange diagnosticSpan, bool allowDuplicates = false)
         {
+            if (DeclarationBinder != this)
+            {
+                DeclarationBinder.AddSymbol(symbol, diagnosticSpan, allowDuplicates);
+                return;
+            }
+
             if (_symbols.Any(x => x.Key == symbol.Name && (!allowDuplicates || x.Value.Any(y => y.Kind != symbol.Kind))))
                 Diagnostics.ReportSymbolRedefined(diagnosticSpan, symbol);
 
@@ -134,24 +141,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             switch (name.Kind)
             {
                 case SyntaxKind.IdentifierName:
-                    var containers = LookupNamespaceOrClass(((IdentifierNameSyntax) name).Name).ToImmutableArray();
-
-                    if (containers.Length == 0)
-                    {
-                        Diagnostics.ReportUndeclaredType(name);
-                        return null;
-                    }
-
-                    if (containers.Length > 1)
-                        Diagnostics.ReportAmbiguousType(((IdentifierNameSyntax) name).Name, containers);
-
-                    Bind((IdentifierNameSyntax) name, x => new BoundName(containers.First()));
-
-                    return containers.First();
+                    var identifierName = (IdentifierNameSyntax) name;
+                    return LookupContainer(name, identifierName.Name, identifierName.TemplateArgumentList);
                 case SyntaxKind.QualifiedName:
                     var qualifiedName = (QualifiedNameSyntax) name;
                     var leftContainer = LookupContainer(qualifiedName.Left);
-                    var result = LookupContainerMember(leftContainer, qualifiedName.Right.Name);
+                    var result = LookupContainerMember(leftContainer, qualifiedName.Right.Name, qualifiedName.Right.TemplateArgumentList);
                     Bind(qualifiedName.Right, x => new BoundName(result));
                     return result;
                 default:
@@ -159,14 +154,49 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             }
         }
 
-        private ContainerSymbol LookupContainerMember(ContainerSymbol container, SyntaxToken name)
+        private ContainerSymbol LookupContainer(SyntaxNode syntax, SyntaxToken name, TemplateArgumentListSyntax templateArgumentList)
+        {
+            var containers = LookupNamespaceOrClass(name).ToImmutableArray();
+
+            // Type parameters and typedefs can have members too.
+            if (containers.Length == 0)
+                containers = LookupTypeSymbol(name)
+                    .Where(x => x.GetUnderlyingType() is StructSymbol || x.IsDependent())
+                    .Cast<ContainerSymbol>()
+                    .ToImmutableArray();
+
+            if (containers.Length == 0)
+            {
+                Diagnostics.ReportUndeclaredType(syntax);
+                return null;
+            }
+
+            if (containers.Length > 1)
+                Diagnostics.ReportAmbiguousType(name, containers);
+
+            var result = BindTemplateArguments(containers.First(), name, templateArgumentList);
+
+            Bind(syntax, new BoundName(result ?? containers.First()));
+
+            return result;
+        }
+
+        private ContainerSymbol LookupContainerMember(ContainerSymbol container, SyntaxToken name, TemplateArgumentListSyntax templateArgumentList)
         {
             if (container == null)
                 return null;
 
+            if (container is TypeSymbol containerType && containerType.IsDependent())
+            {
+                var type = containerType.LookupMembers<TypeSymbol>(name.Text).FirstOrDefault()
+                    ?? TemplateFacts.CreateMemberType(containerType, name.Text);
+                return BindTemplateArguments(type, name, templateArgumentList);
+            }
+
             var members = container.LookupMembers<NamespaceSymbol>(name.Text)
                 .Cast<ContainerSymbol>()
                 .Union(container.LookupMembers<StructSymbol>(name.Text))
+                .Union(container.LookupMembers<TypeAliasSymbol>(name.Text).Where(x => x.ValueType.GetUnderlyingType() is StructSymbol))
                 .ToImmutableArray();
 
             if (members.Length == 0)
@@ -178,7 +208,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             if (members.Length > 1)
                 Diagnostics.ReportAmbiguousType(name, members);
 
-            return members.First();
+            return BindTemplateArguments(members.First(), name, templateArgumentList);
         }
 
         private ContainerSymbol LookupContainer(DeclarationNameSyntax name)
@@ -186,24 +216,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             switch (name.Kind)
             {
                 case SyntaxKind.IdentifierDeclarationName:
-                    var containers = LookupNamespaceOrClass(((IdentifierDeclarationNameSyntax) name).Name).ToImmutableArray();
-
-                    if (containers.Length == 0)
-                    {
-                        Diagnostics.ReportUndeclaredType(name);
-                        return null;
-                    }
-
-                    if (containers.Length > 1)
-                        Diagnostics.ReportAmbiguousType(((IdentifierDeclarationNameSyntax) name).Name, containers);
-
-                    Bind((IdentifierDeclarationNameSyntax) name, x => new BoundName(containers.First()));
-
-                    return containers.First();
+                    var identifierName = (IdentifierDeclarationNameSyntax) name;
+                    return LookupContainer(name, identifierName.Name, identifierName.TemplateArgumentList);
                 case SyntaxKind.QualifiedDeclarationName:
                     var qualifiedName = (QualifiedDeclarationNameSyntax) name;
                     var leftContainer = LookupContainer(qualifiedName.Left);
-                    var result = LookupContainerMember(leftContainer, qualifiedName.Right.Name);
+                    var result = LookupContainerMember(leftContainer, qualifiedName.Right.Name, qualifiedName.Right.TemplateArgumentList);
                     Bind(qualifiedName.Right, x => new BoundName(result));
                     return result;
                 default:
@@ -228,20 +246,73 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             return type.LookupMembers<FunctionSymbol>(name.Text);
         }
 
-        private OverloadResolutionResult<FunctionSymbolSignature> LookupMethod(TypeSymbol type, SyntaxToken name, ImmutableArray<TypeSymbol> argumentTypes)
+        private OverloadResolutionResult<FunctionSymbolSignature> LookupMethod(TypeSymbol type, SyntaxToken name, ImmutableArray<TemplateArgument>? templateArguments, ImmutableArray<TypeSymbol> argumentTypes)
         {
             if (name == null) throw new ArgumentNullException(nameof(name));
-            var signatures = from m in LookupMethod(type, name)
-                             select new FunctionSymbolSignature(m);
-            return OverloadResolution.Perform(signatures, argumentTypes);
+            return ResolveOverloads(LookupMethod(type, name), templateArguments, argumentTypes);
         }
 
-        private OverloadResolutionResult<FunctionSymbolSignature> LookupFunction(SyntaxToken name, ImmutableArray<TypeSymbol> argumentTypes)
+        private OverloadResolutionResult<FunctionSymbolSignature> LookupFunction(SyntaxToken name, ImmutableArray<TemplateArgument>? templateArguments, ImmutableArray<TypeSymbol> argumentTypes)
         {
-            var signatures = from f in LookupSymbols<FunctionSymbol>(name)
-                             where name.Text == f.Name
-                             select new FunctionSymbolSignature(f);
-            return OverloadResolution.Perform(signatures, argumentTypes);
+            return ResolveOverloads(LookupSymbols<FunctionSymbol>(name).Where(x => x.Name == name.Text), templateArguments, argumentTypes);
+        }
+
+        /// <param name="templateArguments">
+        /// The arguments between angle brackets, or null if there are no angle brackets.
+        /// </param>
+        private static OverloadResolutionResult<FunctionSymbolSignature> ResolveOverloads(IEnumerable<FunctionSymbol> functions, ImmutableArray<TemplateArgument>? templateArguments, ImmutableArray<TypeSymbol> argumentTypes)
+        {
+            var allFunctions = functions.ToList();
+            if (templateArguments == null && allFunctions.All(x => x.TemplateParameters.IsEmpty))
+                return OverloadResolution.Perform(allFunctions.Select(x => new FunctionSymbolSignature(x)), argumentTypes);
+
+            var candidates = new List<FunctionSymbol>();
+            foreach (var function in allFunctions)
+            {
+                if (function.TemplateParameters.IsEmpty)
+                {
+                    if (templateArguments == null)
+                        candidates.Add(function);
+                    continue;
+                }
+
+                var constructed = TemplateFacts.TryConstruct(function, templateArguments ?? ImmutableArray<TemplateArgument>.Empty, argumentTypes);
+                if (constructed != null)
+                    candidates.Add(constructed);
+            }
+
+            // If nothing can be called, show the functions as they were declared.
+            var result = OverloadResolution.Perform(candidates.Select(x => new FunctionSymbolSignature(x)), argumentTypes);
+            if (result.Selected == null)
+                return new OverloadResolutionResult<FunctionSymbolSignature>(null, null, allFunctions
+                    .Select(x => new OverloadResolutionCandidate<FunctionSymbolSignature>(new FunctionSymbolSignature(x), Enumerable.Empty<Conversion>(), ulong.MaxValue)));
+
+            if (result.Best != null)
+                return result;
+
+            // Normal functions are better than templates, and templates for specific types are better than general templates.
+            var tied = result.Candidates.Where(x => x.Score == result.Selected.Score).ToList();
+            var normalFunctions = tied.Where(x => !IsConstructedTemplate(x.Signature.Symbol)).ToList();
+            var best = normalFunctions.Count == 0
+                ? tied.Where(x => tied.All(y => x == y || IsMoreSpecific(x.Signature.Symbol, y.Signature.Symbol))).ToList()
+                : normalFunctions;
+
+            return best.Count == 1
+                ? new OverloadResolutionResult<FunctionSymbolSignature>(best[0], best[0], result.Candidates)
+                : result;
+        }
+
+        private static bool IsConstructedTemplate(FunctionSymbol function)
+        {
+            return function is ConstructedFunctionSymbol && !function.TemplateArguments.IsEmpty;
+        }
+
+        private static bool IsMoreSpecific(FunctionSymbol function, FunctionSymbol other)
+        {
+            var original = ((ConstructedFunctionSymbol) function).ConstructedFrom;
+            var otherOriginal = ((ConstructedFunctionSymbol) other).ConstructedFrom;
+            return TemplateDeduction.IsAtLeastAsGeneral(otherOriginal, original)
+                && !TemplateDeduction.IsAtLeastAsGeneral(original, otherOriginal);
         }
 
         private OverloadResolutionResult<FunctionSymbolSignature> LookupNumericConstructor(TypeSymbol type, ImmutableArray<TypeSymbol> argumentTypes)

@@ -10,12 +10,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         private BaseListSyntax ParseBaseList()
         {
             var colon = Match(SyntaxKind.ColonToken);
-            var baseType = ParseIdentifier();
+            var baseType = ParseIdentifierWithTypeArguments();
             return new BaseListSyntax(colon, baseType);
         }
 
         private SyntaxNode ParseClassMember()
         {
+            if (Current.Kind == SyntaxKind.TemplateKeyword)
+                return ParseTemplateDeclaration();
             if (IsPossibleFunctionDeclaration())
                 return ParseFunctionDefinitionOrDeclaration(false);
             return ParseDeclarationStatement();
@@ -27,6 +29,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
             // Name is optional -  but if omitted, this *must* be part of a variable declaration.
             var name = NextTokenIf(SyntaxKind.IdentifierToken);
+
+            // Template specializations have template arguments after the name.
+            TemplateArgumentListSyntax templateArgumentList = null;
+            if (name != null && Current.Kind == SyntaxKind.LessThanToken)
+                templateArgumentList = ParseTemplateArgumentList();
+
+            if (name != null && Current.Kind == SyntaxKind.SemiToken && _allowStructForwardDeclaration)
+                return new StructTypeSyntax(@struct, name, templateArgumentList, null, null, new List<SyntaxNode>(), null);
 
             BaseListSyntax baseList = null;
             if (Current.Kind == SyntaxKind.ColonToken)
@@ -54,7 +64,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
             var closeBrace = Match(SyntaxKind.CloseBraceToken);
 
-            return new StructTypeSyntax(@struct, name, baseList, openBrace, members, closeBrace);
+            return new StructTypeSyntax(@struct, name, templateArgumentList, baseList, openBrace, members, closeBrace);
         }
 
         private InterfaceTypeSyntax ParseInterfaceType()
@@ -94,22 +104,30 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
         private DeclarationNameSyntax ParseDeclarationName(bool declarationOnly)
         {
-            var name = Match(SyntaxKind.IdentifierToken);
-
-            var result = new IdentifierDeclarationNameSyntax(name) as DeclarationNameSyntax;
+            var result = ParseIdentifierDeclarationName() as DeclarationNameSyntax;
 
             if (!declarationOnly)
             {
                 while (Current.Kind == SyntaxKind.ColonColonToken)
                 {
                     var colonColon = Match(SyntaxKind.ColonColonToken);
-                    var right = new IdentifierDeclarationNameSyntax(Match(SyntaxKind.IdentifierToken));
+                    var right = ParseIdentifierDeclarationName();
 
                     result = new QualifiedDeclarationNameSyntax(result, colonColon, right);
                 }
             }
 
             return result;
+        }
+
+        private IdentifierDeclarationNameSyntax ParseIdentifierDeclarationName()
+        {
+            var name = Match(SyntaxKind.IdentifierToken);
+
+            // As in "Foo<T>::Bar", or the name of a template specialization.
+            var templateArgumentList = IsTypeArgumentList(name) ? ParseTemplateArgumentList() : null;
+
+            return new IdentifierDeclarationNameSyntax(name, templateArgumentList);
         }
 
         private SyntaxNode ParseFunctionDefinitionOrDeclaration(bool declarationOnly)

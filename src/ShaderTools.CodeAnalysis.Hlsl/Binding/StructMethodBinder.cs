@@ -13,6 +13,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             _structSymbol = classSymbol;
         }
 
+        internal override StructSymbol EnclosingStruct => _structSymbol;
+
         protected override IEnumerable<Binder> GetAdditionalParentBinders()
         {
             var baseClass = (StructSymbol) _structSymbol;

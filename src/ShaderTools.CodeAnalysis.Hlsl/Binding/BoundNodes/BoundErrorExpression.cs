@@ -4,10 +4,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
 {
     internal sealed class BoundErrorExpression : BoundExpression
     {
-        public BoundErrorExpression()
+        public BoundErrorExpression(TypeSymbol type = null)
             : base(BoundNodeKind.ErrorExpression)
         {
-            Type = TypeFacts.Unknown;
+            Type = type ?? TypeFacts.Unknown;
         }
 
         public override TypeSymbol Type { get; }

@@ -36,6 +36,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 case BoundNodeKind.Typedef:
                     VisitTypedefStatement((BoundTypedefStatement) node);
                     break;
+                case BoundNodeKind.TemplateDeclaration:
+                    VisitTemplateDeclaration((BoundTemplateDeclaration) node);
+                    break;
                 case BoundNodeKind.NoOpStatement:
                     VisitNoOpStatement((BoundNoOpStatement) node);
                     break;
@@ -45,6 +48,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 default:
                     throw new InvalidOperationException(node.Kind.ToString());
             }
+        }
+
+        protected virtual void VisitTemplateDeclaration(BoundTemplateDeclaration node)
+        {
+            VisitTopLevelDeclaration(node.Declaration);
         }
 
         protected virtual void VisitError(BoundErrorNode node)
@@ -153,6 +161,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                         break;
                     case BoundNodeKind.FunctionDefinition:
                         VisitFunctionDefinition((BoundFunctionDefinition)member);
+                        break;
+                    case BoundNodeKind.TemplateDeclaration:
+                        VisitTemplateDeclaration((BoundTemplateDeclaration)member);
+                        break;
+                    case BoundNodeKind.TypeDeclaration:
+                        VisitTypeDeclaration((BoundTypeDeclaration)member);
                         break;
                 }
             }

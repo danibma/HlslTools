@@ -56,7 +56,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
                 ExpressionOperatorType operatorType;
                 if (SyntaxFacts.IsBinaryExpression(tk) 
-                    && (!_greaterThanTokenIsNotOperator || tk != SyntaxKind.GreaterThanToken)
+                    && (!_greaterThanTokenIsNotOperator || (tk != SyntaxKind.GreaterThanToken && tk != SyntaxKind.GreaterThanGreaterThanToken))
                     && (tk != SyntaxKind.GreaterThanToken || !_allowGreaterThanTokenAroundRhsExpression || Lookahead.Kind != SyntaxKind.SemiToken))
                 {
                     operatorType = ExpressionOperatorType.BinaryExpression;
@@ -161,13 +161,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 case SyntaxKind.OpenParenToken:
                     expr = ParseCastOrParenthesizedExpression();
                     break;
+                case SyntaxKind.SizeofKeyword:
+                    expr = ParseSizeofExpression();
+                    break;
                 default:
                     if (_allowLinearAndPointAsIdentifiers && (tk == SyntaxKind.LinearKeyword || tk == SyntaxKind.PointKeyword))
                         goto case SyntaxKind.IdentifierToken;
 
                     if ((SyntaxFacts.IsPredefinedScalarType(tk) && tk != SyntaxKind.UnsignedKeyword && tk != SyntaxKind.VoidKeyword) || SyntaxFacts.IsPredefinedVectorType(tk) || SyntaxFacts.IsPredefinedMatrixType(tk))
                     {
-                        if (Lookahead.Kind == SyntaxKind.OpenParenToken)
+                        if (Lookahead.Kind == SyntaxKind.OpenParenToken || IsGenericNumericConstructor())
                         {
                             expr = ParseNumericConstructorInvocationExpression();
                             break;
@@ -189,10 +192,29 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
         private ExpressionSyntax ParseIdentifierOrFunctionInvocationExpression()
         {
-            var name = ParseName();
+            var name = ParseName(IsTemplateArgumentListInExpression);
             if (Current.Kind == SyntaxKind.OpenParenToken)
                 return ParseFunctionInvocationExpression(name);
             return name;
+        }
+
+        /// <summary>
+        /// Checks for "vector&lt;float, 3>(" and "matrix&lt;float, 3, 3>(".
+        /// </summary>
+        private bool IsGenericNumericConstructor()
+        {
+            if ((Current.Kind != SyntaxKind.VectorKeyword && Current.Kind != SyntaxKind.MatrixKeyword) || Lookahead.Kind != SyntaxKind.LessThanToken)
+                return false;
+
+            var resetPoint = GetResetPoint();
+            try
+            {
+                return ScanNonArrayType(out _) != ScanTypeFlags.NotType && Current.Kind == SyntaxKind.OpenParenToken;
+            }
+            finally
+            {
+                Reset(ref resetPoint);
+            }
         }
 
         private FunctionInvocationExpressionSyntax ParseFunctionInvocationExpression(NameSyntax name)
@@ -218,7 +240,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 switch (tk)
                 {
                     case SyntaxKind.OpenBracketToken:
-                        expr = new ElementAccessExpressionSyntax(expr, Match(SyntaxKind.OpenBracketToken), ParseExpression(), Match(SyntaxKind.CloseBracketToken));
+                        expr = new ElementAccessExpressionSyntax(expr, Match(SyntaxKind.OpenBracketToken), ParseNestedExpression(ParseExpression), Match(SyntaxKind.CloseBracketToken));
                         break;
 
                     case SyntaxKind.PlusPlusToken:
@@ -230,8 +252,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                         var dot = NextToken();
                         var name = Match(SyntaxKind.IdentifierToken);
 
-                        if (Current.Kind == SyntaxKind.OpenParenToken)
-                            expr = new MethodInvocationExpressionSyntax(expr, dot, name, ParseParenthesizedArgumentList(false));
+                        var templateArgumentList = IsTemplateArgumentListInExpression(name) ? ParseTemplateArgumentList() : null;
+
+                        if (Current.Kind == SyntaxKind.OpenParenToken || templateArgumentList != null)
+                            expr = new MethodInvocationExpressionSyntax(expr, dot, name, templateArgumentList, ParseParenthesizedArgumentList(false));
                         else
                             expr = new FieldAccessExpressionSyntax(expr, dot, name);
 
@@ -240,6 +264,23 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                     default:
                         return expr;
                 }
+            }
+        }
+
+        /// <summary>
+        /// Parses something inside parentheses or brackets, where ">" is an operator again even inside template arguments.
+        /// </summary>
+        private T ParseNestedExpression<T>(Func<T> parse)
+        {
+            var oldGreaterThanTokenIsNotOperator = _greaterThanTokenIsNotOperator;
+            try
+            {
+                _greaterThanTokenIsNotOperator = false;
+                return parse();
+            }
+            finally
+            {
+                _greaterThanTokenIsNotOperator = oldGreaterThanTokenIsNotOperator;
             }
         }
 
@@ -275,7 +316,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 try
                 {
                     CommaIsSeparatorStack.Push(false);
-                    var expression = ParseSubExpression(0);
+                    var expression = ParseNestedExpression(ParseExpression);
                     var closeParen = Match(SyntaxKind.CloseParenToken);
                     return new ParenthesizedExpressionSyntax(openParen, expression, closeParen);
                 }
@@ -336,12 +377,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
                 try
                 {
-                    args.Add(ParseExpression());
+                    args.Add(ParseNestedExpression(ParseExpression));
 
                     while (Current.Kind == SyntaxKind.CommaToken)
                     {
                         args.Add(Match(SyntaxKind.CommaToken));
-                        args.Add(ParseExpression());
+                        args.Add(ParseNestedExpression(ParseExpression));
                     }
                 }
                 finally
@@ -387,6 +428,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 case SyntaxKind.StringLiteralToken:
                 case SyntaxKind.IdentifierToken:
                 case SyntaxKind.CompileKeyword:
+                case SyntaxKind.SizeofKeyword:
                     return true;
                 default:
                     return SyntaxFacts.IsPrefixUnaryExpression(tk) || (SyntaxFacts.IsPredefinedType(Current) && tk != SyntaxKind.VoidKeyword && Lookahead.Kind == SyntaxKind.OpenParenToken) || SyntaxFacts.IsAnyUnaryExpression(tk) || SyntaxFacts.IsBinaryExpression(tk) || SyntaxFacts.IsAssignmentExpression(tk);

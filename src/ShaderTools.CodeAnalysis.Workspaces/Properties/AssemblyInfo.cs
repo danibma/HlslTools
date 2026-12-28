@@ -5,6 +5,7 @@
 [assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.Features")]
 [assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.Hlsl.EditorFeatures")]
 [assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.Hlsl.Features")]
+[assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.Hlsl.Features.Tests")]
 [assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.Hlsl.Workspaces")]
 [assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.ShaderLab.EditorFeatures")]
 [assembly: InternalsVisibleTo("ShaderTools.CodeAnalysis.ShaderLab.Workspaces")]

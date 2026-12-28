@@ -42,6 +42,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                     return BindTechniqueDeclaration((TechniqueSyntax) declaration);
                 case SyntaxKind.TypedefStatement:
                     return BindTypedefStatement((TypedefStatementSyntax) declaration);
+                case SyntaxKind.TemplateDeclaration:
+                    return DeclareTemplate((TemplateDeclarationSyntax) declaration, parent)();
                 case SyntaxKind.EmptyStatement:
                     return BindEmptyStatement((EmptyStatementSyntax) declaration);
                 default:
@@ -169,15 +171,37 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             foreach (var arrayRankSpecifier in arrayRankSpecifiers)
             {
                 int? dimension = null;
+                TemplateArgument dependentDimension = null;
                 if (arrayRankSpecifier.Dimension != null)
                 {
                     var boundRankSpecifier = Bind(arrayRankSpecifier.Dimension, BindExpression);
                     if (boundRankSpecifier.Kind == BoundNodeKind.LiteralExpression)
                         dimension = Convert.ToInt32(((BoundLiteralExpression) boundRankSpecifier).Value);
+                    else if (UsesTemplateParameter(boundRankSpecifier))
+                        dependentDimension = TemplateArgument.FromExpression(boundRankSpecifier, GetConstantValue, arrayRankSpecifier.Dimension.ToStringIgnoringMacroReferences());
                 }
-                variableType = new ArraySymbol(variableType, dimension);
+                variableType = ArraySymbol.Create(variableType, dimension, dependentDimension);
             }
             return variableType;
+        }
+
+        private static bool UsesTemplateParameter(BoundExpression expression)
+        {
+            switch (expression)
+            {
+                case BoundVariableExpression variable:
+                    return variable.Symbol is TemplateValueParameterSymbol;
+                case BoundConversionExpression conversion:
+                    return UsesTemplateParameter(conversion.Expression);
+                case BoundUnaryExpression unary:
+                    return UsesTemplateParameter(unary.Expression);
+                case BoundBinaryExpression binary:
+                    return UsesTemplateParameter(binary.Left) || UsesTemplateParameter(binary.Right);
+                case BoundConditionalExpression conditional:
+                    return UsesTemplateParameter(conditional.Condition) || UsesTemplateParameter(conditional.Consequence) || UsesTemplateParameter(conditional.Alternative);
+                default:
+                    return expression.Type.IsDependent();
+            }
         }
 
         private BoundFunctionDeclaration BindFunctionDeclaration(FunctionDeclarationSyntax declaration, Symbol parent)
@@ -186,13 +210,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
             var boundReturnType = Bind(declaration.ReturnType, x => BindType(x, parent));
 
-            var functionSymbol = LocalSymbols
-                .SelectMany(x => x.Value)
-                .OfType<SourceFunctionSymbol>()
-                .FirstOrDefault(x => SyntaxFacts.HaveMatchingSignatures(
-                    x.DefinitionSyntax as FunctionSyntax ?? x.DeclarationSyntaxes[0],
-                    declaration));
+            var functionSymbol = IsFunctionSpecialization
+                ? null
+                : FindFunction(DeclarationBinder.LocalSymbols, declaration);
 
+            var isNew = functionSymbol == null;
             if (functionSymbol != null)
             {
                 functionSymbol.DeclarationSyntaxes.Add(declaration);
@@ -200,7 +222,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             else
             {
                 functionSymbol = new SourceFunctionSymbol(declaration, parent, boundReturnType.TypeSymbol);
-                AddSymbol(functionSymbol, declaration.Name.SourceRange, true);
+
+                if (IsFunctionSpecialization)
+                {
+                    MarkSpecializedFunctions(declaration, this);
+                }
+                else
+                {
+                    functionSymbol.TemplateParameters = (this as TemplateBinder)?.Parameters ?? functionSymbol.TemplateParameters;
+                    AddSymbol(functionSymbol, declaration.Name.SourceRange, true);
+                }
             }
 
             if (declaration.Semantic != null)
@@ -208,9 +239,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
             var functionBinder = new FunctionBinder(_sharedBinderState, this, functionSymbol);
 
-            var boundParameters = BindParameters(declaration.ParameterList, functionBinder, functionSymbol);
+            var boundParameters = BindParameters(declaration.ParameterList, functionBinder, functionSymbol, isNew || functionSymbol.TemplateParameters.IsEmpty);
 
             return new BoundFunctionDeclaration(functionSymbol, boundReturnType, boundParameters.ToImmutableArray());
+        }
+
+        private static SourceFunctionSymbol FindFunction(Dictionary<string, List<Symbol>> symbols, FunctionSyntax syntax)
+        {
+            return symbols.TryGetValue(syntax.Name.GetUnqualifiedName().Name.Text, out var candidates)
+                ? candidates
+                    .OfType<SourceFunctionSymbol>()
+                    .FirstOrDefault(x => HaveMatchingSignatures(x.DefinitionSyntax as FunctionSyntax ?? x.DeclarationSyntaxes[0], syntax))
+                : null;
         }
 
         private BoundNode BindFunctionDefinition(FunctionDefinitionSyntax declaration, Symbol parent)
@@ -243,24 +283,44 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                     if (containerSymbol == null)
                         return () => new BoundErrorNode();
                     isQualifiedName = true;
+
+                    // The template itself has the methods of "Foo<T>". But "template<> float Foo<float>::Get()" is only for "Foo<float>".
+                    if (!IsFunctionSpecialization && containerSymbol is StructSymbol structSymbol)
+                        containerSymbol = structSymbol.GetMethodOwner();
                     functionOwner = containerSymbol;
                     break;
                 default:
                     throw new InvalidOperationException();
             }
 
-            var containerBinder = containerSymbol?.Binder ?? this;
+            // For example "T::Method", which isn't valid.
+            if (containerSymbol != null && containerSymbol.Binder == null)
+            {
+                Diagnostics.ReportUndeclaredType(((QualifiedDeclarationNameSyntax) declaration.Name).Left);
+                return () => new BoundErrorNode();
+            }
 
-            var symbolTable = containerBinder.LocalSymbols;
+            var containerBinder = (containerSymbol?.Binder ?? this).DeclarationBinder;
 
-            var functionSymbol = symbolTable
-                .SelectMany(x => x.Value)
-                .OfType<SourceFunctionSymbol>()
-                .FirstOrDefault(x => SyntaxFacts.HaveMatchingSignatures(
-                    x.DefinitionSyntax as FunctionSyntax ?? x.DeclarationSyntaxes[0],
-                    declaration));
+            var functionSymbol = IsFunctionSpecialization
+                ? null
+                : FindFunction(containerBinder.LocalSymbols, declaration);
 
-            if (functionSymbol != null)
+            // The types can be written differently, such as "Type" and "typename Foo<T>::Type".
+            if (functionSymbol == null && isQualifiedName && !IsFunctionSpecialization
+                && containerSymbol is StructSymbol templateStruct && templateStruct.IsDependent()
+                && containerBinder.LocalSymbols.TryGetValue(declaration.Name.GetUnqualifiedName().Name.Text, out var sameName))
+                functionSymbol = sameName
+                    .OfType<SourceFunctionSymbol>()
+                    .FirstOrDefault(x => x.DefinitionSyntax == null && x.Parameters.Length == declaration.ParameterList.Parameters.Count);
+
+            var isNew = functionSymbol == null;
+            if (IsFunctionSpecialization)
+            {
+                MarkSpecializedFunctions(declaration, containerBinder);
+                functionSymbol = new SourceFunctionSymbol(declaration, functionOwner, boundReturnType.TypeSymbol);
+            }
+            else if (functionSymbol != null)
             {
                 if (functionSymbol.DefinitionSyntax != null)
                     Diagnostics.ReportSymbolRedefined(declaration.Name.SourceRange, functionSymbol);
@@ -272,6 +332,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 if (isQualifiedName)
                     Diagnostics.ReportUndeclaredFunctionInNamespaceOrClass((QualifiedDeclarationNameSyntax) declaration.Name);
                 functionSymbol = new SourceFunctionSymbol(declaration, parent, boundReturnType.TypeSymbol);
+                functionSymbol.TemplateParameters = (this as TemplateBinder)?.Parameters ?? functionSymbol.TemplateParameters;
                 containerBinder.AddSymbol(functionSymbol, declaration.Name.SourceRange, true);
             }
 
@@ -285,7 +346,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             if (isQualifiedName)
                 functionBinder = new ContainedFunctionBinder(_sharedBinderState, functionBinder, containerSymbol.Binder, functionSymbol);
 
-            var boundParameters = BindParameters(declaration.ParameterList, functionBinder, functionSymbol);
+            // Keep the parameters of a template's first declaration, because the return type uses the same type parameters.
+            var updateParameters = isNew || (functionSymbol.TemplateParameters.IsEmpty && (containerSymbol as TypeSymbol)?.IsDependent() != true);
+            var boundParameters = BindParameters(declaration.ParameterList, functionBinder, functionSymbol, updateParameters);
 
             return () =>
             {
@@ -321,7 +384,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             }
         }
 
-        private ImmutableArray<BoundVariableDeclaration> BindParameters(ParameterListSyntax parameterList, Binder invocableBinder, InvocableSymbol invocableSymbol)
+        private ImmutableArray<BoundVariableDeclaration> BindParameters(ParameterListSyntax parameterList, Binder invocableBinder, InvocableSymbol invocableSymbol, bool updateSymbol)
         {
             var boundParameters = new List<BoundVariableDeclaration>();
             foreach (var parameterSyntax in parameterList.Parameters)
@@ -336,6 +399,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                         t,
                         parameterDirection))));
             }
+
+            if (!updateSymbol)
+                return boundParameters.ToImmutableArray();
 
             invocableSymbol.ClearParameters();
             foreach (var parameter in invocableBinder.LocalSymbols.Values.SelectMany(x => x))
@@ -365,7 +431,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             return new BoundConstantBuffer(constantBufferSymbol, variables.ToImmutableArray());
         }
 
-        private void BindBaseList(BaseListSyntax baseList, Symbol parent, out StructSymbol baseType, out List<InterfaceSymbol> baseInterfaces)
+        private void BindBaseList(BaseListSyntax baseList, Symbol parent, out TypeSymbol baseType, out List<InterfaceSymbol> baseInterfaces)
         {
             baseType = null;
             baseInterfaces = new List<InterfaceSymbol>();
@@ -373,14 +439,17 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             if (baseList != null)
             {
                 var baseTypeTemp = Bind(baseList.BaseType, x => BindType(x, parent));
-                switch (baseTypeTemp.TypeSymbol.Kind)
+                if (baseTypeTemp.TypeSymbol.IsDependent())
+                    baseType = baseTypeTemp.TypeSymbol.GetUnderlyingType();
+
+                switch (baseTypeTemp.TypeSymbol.GetUnderlyingType().Kind)
                 {
                     case SymbolKind.Class:
                     case SymbolKind.Struct:
-                        baseType = (StructSymbol) baseTypeTemp.TypeSymbol;
+                        baseType = baseTypeTemp.TypeSymbol.GetUnderlyingType();
                         break;
                     case SymbolKind.Interface:
-                        baseInterfaces.Add((InterfaceSymbol) baseTypeTemp.TypeSymbol);
+                        baseInterfaces.Add((InterfaceSymbol) baseTypeTemp.TypeSymbol.GetUnderlyingType());
                         break;
                 }
             }
@@ -388,15 +457,39 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         private BoundStructType BindStructDeclaration(StructTypeSyntax declaration, Symbol parent)
         {
-            StructSymbol baseType;
-            List<InterfaceSymbol> baseInterfaces;
-            BindBaseList(declaration.BaseList, parent, out baseType, out baseInterfaces);
+            var isTemplate = this is TemplateBinder;
 
-            var structBinder = new Binder(_sharedBinderState, this);
-            var structSymbol = new StructSymbol(declaration, parent, baseType, baseInterfaces.ToImmutableArray(), structBinder);
-            if (!structSymbol.IsAnonymous)
+            TypeSymbol baseType = null;
+            var baseInterfaces = new List<InterfaceSymbol>();
+            if (!isTemplate)
+                BindBaseList(declaration.BaseList, parent, out baseType, out baseInterfaces);
+
+            var templateParameters = (this as TemplateBinder)?.Parameters ?? ImmutableArray<ITemplateParameterSymbol>.Empty;
+
+            // For a specialization, find the template that it is for.
+            StructSymbol specializedTemplate = null;
+            var specializationArguments = BindTemplateArguments(declaration.TemplateArgumentList);
+            if (specializationArguments != null)
+            {
+                specializedTemplate = LookupSymbols<StructSymbol>(declaration.Name).FirstOrDefault()?.Template;
+                if (specializedTemplate == null)
+                    Diagnostics.ReportNotATemplate(declaration.Name);
+            }
+
+            var structBinder = new StructBinder(_sharedBinderState, this);
+            var structSymbol = new StructSymbol(declaration, parent, baseType, baseInterfaces.ToImmutableArray(), structBinder,
+                templateParameters, specializedTemplate, specializationArguments ?? ImmutableArray<TemplateArgument>.Empty);
+            structBinder.Struct = structSymbol;
+
+            if (!structSymbol.IsAnonymous && specializationArguments == null && !DeclarationBinder.TryCompleteForwardDeclaration(structSymbol))
             {
                 AddSymbol(structSymbol, declaration.Name?.SourceRange ?? declaration.SourceRange);
+            }
+
+            if (isTemplate)
+            {
+                BindBaseList(declaration.BaseList, parent, out baseType, out baseInterfaces);
+                structSymbol.SetBaseType(baseType, baseInterfaces.ToImmutableArray());
             }
 
             var members = new BoundNode[declaration.Members.Count];
@@ -435,6 +528,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                         var bindBody = structBinder.DeclareFunctionDefinition(method, structSymbol);
                         methodBodies.Add(() => members[index] = structBinder.Bind(method, x => bindBody()));
                         break;
+                    case TemplateDeclarationSyntax template:
+                        var bindTemplate = structBinder.DeclareTemplate(template, structSymbol);
+                        methodBodies.Add(() => members[index] = structBinder.Bind(template, x => bindTemplate()));
+                        break;
+                    case TypeDeclarationStatementSyntax type:
+                        members[index] = structBinder.Bind(type, x => structBinder.BindTypeDeclaration(x, structSymbol));
+                        break;
+                    case TypedefStatementSyntax typedef:
+                        members[index] = structBinder.Bind(typedef, structBinder.BindTypedefStatement);
+                        break;
                 }
                 addMemberSymbols();
             }
@@ -443,6 +546,22 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 bindMethodBody();
 
             return new BoundStructType(structSymbol, members.Where(x => x != null).ToImmutableArray());
+        }
+
+        /// <summary>
+        /// Replaces a forward declaration such as "template&lt;typename T> struct Foo;", if there is one.
+        /// </summary>
+        private bool TryCompleteForwardDeclaration(StructSymbol structSymbol)
+        {
+            if (!_symbols.TryGetValue(structSymbol.Name, out var symbols)
+                || symbols.Count != 1
+                || !(symbols[0] is StructSymbol declaration)
+                || !declaration.Syntax.IsForwardDeclaration)
+                return false;
+
+            declaration.SetCompleteDeclaration(structSymbol);
+            symbols[0] = structSymbol;
+            return true;
         }
 
         private BoundMultipleVariableDeclarations BindField(VariableDeclarationStatementSyntax variableDeclarationStatementSyntax, TypeSymbol parentType)

@@ -206,11 +206,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             public readonly bool AllowLinearAndPointAsIdentifiers;
             public readonly TerminatorState TermState;
             public readonly Stack<bool> CommaIsSeparatorStack;
+            public readonly int HalfScannedShiftTokenIndex;
 
             internal ResetPoint(
                 int tokenIndex, LexerMode mode,
                 bool greaterThanTokenIsNotOperator, bool allowLinearAndPointAsIdentifiers,
-                Stack<bool> commaIsSeparatorStack, TerminatorState termState)
+                Stack<bool> commaIsSeparatorStack, TerminatorState termState,
+                int halfScannedShiftTokenIndex)
             {
                 TokenIndex = tokenIndex;
                 Mode = mode;
@@ -218,6 +220,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 AllowLinearAndPointAsIdentifiers = allowLinearAndPointAsIdentifiers;
                 CommaIsSeparatorStack = new Stack<bool>(commaIsSeparatorStack.Reverse());
                 TermState = termState;
+                HalfScannedShiftTokenIndex = halfScannedShiftTokenIndex;
             }
         }
 
@@ -226,7 +229,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         private ResetPoint GetResetPoint()
         {
             _scanStack.Push(true);
-            return new ResetPoint(_tokenIndex, _mode, _greaterThanTokenIsNotOperator, _allowLinearAndPointAsIdentifiers, CommaIsSeparatorStack, _termState);
+            return new ResetPoint(_tokenIndex, _mode, _greaterThanTokenIsNotOperator, _allowLinearAndPointAsIdentifiers, CommaIsSeparatorStack, _termState, _halfScannedShiftTokenIndex);
         }
 
         private void Reset(ref ResetPoint state)
@@ -239,6 +242,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             _allowLinearAndPointAsIdentifiers = state.AllowLinearAndPointAsIdentifiers;
             CommaIsSeparatorStack = state.CommaIsSeparatorStack;
             _termState = state.TermState;
+            _halfScannedShiftTokenIndex = state.HalfScannedShiftTokenIndex;
         }
 
         protected IdentifierNameSyntax CreateMissingIdentifierName()
@@ -418,6 +422,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                     case SyntaxKind.Technique10Keyword:
                     case SyntaxKind.Technique11Keyword:
                         declarations.Add(ParseTechnique());
+                        break;
+                    case SyntaxKind.TemplateKeyword:
+                        declarations.Add(ParseTemplateDeclaration());
                         break;
                     case SyntaxKind.SemiToken:
                         declarations.Add(new EmptyStatementSyntax(new List<AttributeDeclarationSyntaxBase>(), NextToken()));

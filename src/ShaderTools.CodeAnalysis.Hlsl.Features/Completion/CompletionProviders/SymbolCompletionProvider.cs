@@ -96,7 +96,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Completion.CompletionProviders
 
         private static void GetTypeCompletions(TypeSymbol targetType, CompletionContext context)
         {
-            CreateSymbolCompletions(targetType.Members, context);
+            // Types inside structs can't be used after a dot.
+            CreateSymbolCompletions(targetType.Members.Where(x => !(x is TypeSymbol)), context);
         }
 
         internal static FieldAccessExpressionSyntax GetPropertyAccessExpression(SyntaxNode root, SourceLocation position)

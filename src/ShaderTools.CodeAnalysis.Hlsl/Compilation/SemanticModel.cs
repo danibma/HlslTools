@@ -69,6 +69,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Compilation
             if (functionDefinition != null)
                 return GetDeclaredSymbol(functionDefinition);
 
+            if (node is TemplateParameterSyntax templateParameter)
+                return GetDeclaredSymbol(templateParameter);
+
             var technique = node as TechniqueSyntax;
             if (technique != null)
                 return GetDeclaredSymbol(technique);
@@ -130,6 +133,15 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Compilation
             return result?.FunctionSymbol;
         }
 
+        /// <summary>
+        /// Returns a <see cref="TypeParameterSymbol" /> or a <see cref="ParameterSymbol" />.
+        /// </summary>
+        public Symbol GetDeclaredSymbol(TemplateParameterSyntax syntax)
+        {
+            var result = _bindingResult.GetBoundNode(syntax) as BoundTemplateParameter;
+            return result?.Symbol;
+        }
+
         public TechniqueSymbol GetDeclaredSymbol(TechniqueSyntax syntax)
         {
             var result = _bindingResult.GetBoundNode(syntax) as BoundTechnique;
@@ -185,7 +197,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Compilation
 
         public Symbol GetSymbol(ExpressionSyntax expression)
         {
-            if (expression is IdentifierNameSyntax && expression.Parent.Kind == SyntaxKind.FunctionInvocationExpression)
+            if (expression is IdentifierNameSyntax && expression.Parent.Kind == SyntaxKind.FunctionInvocationExpression
+                && GetBoundExpression(expression) == null) // For "T(x)", the name itself is bound.
                 expression = (ExpressionSyntax) expression.Parent;
 
             var boundExpression = GetBoundExpression(expression);

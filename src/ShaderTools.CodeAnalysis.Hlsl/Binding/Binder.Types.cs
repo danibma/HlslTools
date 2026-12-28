@@ -45,46 +45,92 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                         if (symbols.Length > 1)
                             Diagnostics.ReportAmbiguousType(identifierName.Name, symbols);
 
-                        return new BoundName(symbols.First());
+                        var symbol = symbols.First();
+                        var type = BindTemplateArguments(symbol, identifierName.Name, identifierName.TemplateArgumentList);
+                        if (type == null)
+                            return new BoundUnknownType();
+
+                        // Keep typedef names.
+                        return new BoundName(symbol is TypeAliasSymbol && identifierName.TemplateArgumentList == null ? symbol : type);
                     }
                 case SyntaxKind.QualifiedName:
                     {
                         var qualifiedName = (QualifiedNameSyntax) syntax;
-                        return BindQualifiedType(qualifiedName);
+                        return (BoundType) BindQualifiedMember(qualifiedName, true, false);
+                    }
+                case SyntaxKind.ArrayType:
+                    {
+                        var arrayType = (ArrayTypeSyntax) syntax;
+                        var elementType = Bind(arrayType.ElementType, x => BindType(x, parent)).TypeSymbol;
+                        var type = BindArrayRankSpecifiers(arrayType.ArrayRankSpecifiers, elementType);
+                        return elementType.IsError() ? new BoundUnknownType() : (BoundType) new BoundName(type);
                     }
                 case SyntaxKind.ModifiedType:
                     {
                         var modifiedType = (ModifiedTypeSyntax) syntax;
-                        return BindType(modifiedType.Type, parent);
+                        return Bind(modifiedType.Type, x => BindType(x, parent));
                     }
                 default:
                     throw new InvalidOperationException(syntax.Kind.ToString());
             }
         }
 
-        private BoundType BindQualifiedType(QualifiedNameSyntax qualifiedName)
+        /// <summary>
+        /// Binds names like "Namespace::Struct" and "Struct::StaticField".
+        /// </summary>
+        private BoundExpression BindQualifiedMember(QualifiedNameSyntax qualifiedName, bool allowTypes, bool allowVariables)
         {
             var container = LookupContainer(qualifiedName.Left);
 
-            if (container == null)
-                return new BoundUnknownType();
+            var error = allowTypes ? new BoundUnknownType() : (BoundExpression) new BoundErrorExpression();
 
-            var symbols = container.Members.OfType<TypeSymbol>()
-                .Where(x => x.Name == qualifiedName.Right.Name.Text)
+            if (container == null)
+                return error;
+
+            var name = qualifiedName.Right.Name;
+
+            var symbols = container.Members
+                .Where(x => x.Name == name.Text && ((allowTypes && x is TypeSymbol) || (allowVariables && x is VariableSymbol)))
                 .ToImmutableArray();
 
             if (symbols.Length == 0)
             {
-                Diagnostics.ReportUndeclaredType(qualifiedName);
-                return new BoundUnknownType();
+                if (container is TypeSymbol containerType && containerType.IsDependent())
+                {
+                    if (!allowTypes)
+                        return Bind(qualifiedName.Right, x => new BoundErrorExpression(TypeFacts.Dependent));
+
+                    var memberType = BindTemplateArguments(TemplateFacts.CreateMemberType(containerType, name.Text), name, qualifiedName.Right.TemplateArgumentList);
+                    return Bind(qualifiedName.Right, x => new BoundName(memberType));
+                }
+
+                if (allowTypes)
+                    Diagnostics.ReportUndeclaredType(qualifiedName);
+                else
+                    Diagnostics.ReportVariableNotDeclared(name);
+                return error;
+            }
+
+            if (symbols[0] is VariableSymbol variable)
+            {
+                if (symbols.Length > 1)
+                    Diagnostics.ReportAmbiguousName(name, symbols.OfType<VariableSymbol>().ToImmutableArray());
+
+                return Bind(qualifiedName.Right, x => new BoundVariableExpression(variable));
             }
 
             if (symbols.Length > 1)
-                Diagnostics.ReportAmbiguousType(qualifiedName.Right.Name, symbols);
+                Diagnostics.ReportAmbiguousType(name, symbols.OfType<TypeSymbol>().ToImmutableArray());
 
-            Bind(qualifiedName.Right, x => new BoundName(symbols.First()));
+            var type = BindTemplateArguments((TypeSymbol) symbols[0], name, qualifiedName.Right.TemplateArgumentList);
+            if (type == null)
+                return error;
 
-            return new BoundName(symbols.First());
+            var symbol = symbols[0] is TypeAliasSymbol && qualifiedName.Right.TemplateArgumentList == null ? symbols[0] : type;
+
+            Bind(qualifiedName.Right, x => new BoundName(symbol));
+
+            return new BoundName(symbol);
         }
 
         private BoundScalarType BindScalarType(ScalarTypeSyntax node)
@@ -144,12 +190,26 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         private BoundGenericVectorType BindGenericVectorType(GenericVectorTypeSyntax node)
         {
-            var scalarType = TypeFacts.GetScalarType(node.ScalarType);
-            var numComponents = (int) node.SizeToken.Value;
+            var scalarType = Bind(node.ScalarType, x => BindType(x, null));
 
             return new BoundGenericVectorType(
-                IntrinsicTypes.GetVectorType(scalarType, numComponents),
-                Bind(node.ScalarType, BindScalarType));
+                BindNumericType(node, scalarType, x => TemplateFacts.CreateVectorType(x, BindTemplateArgument(node.Size))),
+                scalarType);
+        }
+
+        /// <summary>
+        /// Checks the first argument of "vector&lt;...>" and "matrix&lt;...>".
+        /// </summary>
+        private TypeSymbol BindNumericType(TypeSyntax node, BoundType scalarType, Func<TemplateArgument, TypeSymbol> createType)
+        {
+            var type = scalarType.TypeSymbol.GetUnderlyingType();
+            var result = createType(TemplateArgument.FromType(type));
+
+            if (type.IsError() || type.IsDependent() || type is IntrinsicScalarTypeSymbol)
+                return result;
+
+            Diagnostics.ReportInvalidType(node);
+            return TypeFacts.Unknown;
         }
 
         private BoundMatrixType BindMatrixType(MatrixTypeSyntax node)
@@ -164,22 +224,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         private BoundGenericMatrixType BindGenericMatrixType(GenericMatrixTypeSyntax node)
         {
-            var scalarType = TypeFacts.GetScalarType(node.ScalarType);
-            var numRows = (int) node.RowsToken.Value;
-            var numCols = (int) node.ColsToken.Value;
+            var scalarType = Bind(node.ScalarType, x => BindType(x, null));
 
             return new BoundGenericMatrixType(
-                IntrinsicTypes.GetMatrixType(scalarType, numRows, numCols),
-                Bind(node.ScalarType, BindScalarType));
+                BindNumericType(node, scalarType, x => TemplateFacts.CreateMatrixType(x, BindTemplateArgument(node.Rows), BindTemplateArgument(node.Cols))),
+                scalarType);
         }
 
         private IntrinsicObjectTypeSymbol BindObjectType(PredefinedObjectTypeSyntax node)
         {
             if (node.ObjectTypeToken.ContextualKind == SyntaxKind.ConstantBufferKeyword)
             {
-                var valueTypeSyntax = (TypeSyntax) node.TemplateArgumentList.Arguments[0];
-                var valueType = Bind(valueTypeSyntax, x => BindType(x, null));
-                return IntrinsicTypes.CreateConstantBufferType(valueType.TypeSymbol);
+                return IntrinsicTypes.CreateObjectType(PredefinedObjectType.ConstantBuffer, BindValueType(node));
             }
 
             var predefinedObjectType = SyntaxFacts.GetPredefinedObjectType(node.ObjectTypeToken.Kind);
@@ -195,12 +251,6 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 case PredefinedObjectType.TextureCubeArray:
                 case PredefinedObjectType.Texture2DMS:
                 case PredefinedObjectType.Texture2DMSArray:
-                    {
-                        TypeSymbol valueType;
-                        ScalarType scalarType;
-                        GetTextureValueAndScalarType(node, out valueType, out scalarType);
-                        return IntrinsicTypes.CreateTextureType(predefinedObjectType, valueType, scalarType);
-                    }
                 case PredefinedObjectType.RWBuffer:
                 case PredefinedObjectType.RasterizerOrderedBuffer:
                 case PredefinedObjectType.RWTexture1D:
@@ -213,12 +263,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 case PredefinedObjectType.RasterizerOrderedTexture2D:
                 case PredefinedObjectType.RasterizerOrderedTexture2DArray:
                 case PredefinedObjectType.RasterizerOrderedTexture3D:
-                    {
-                        TypeSymbol valueType;
-                        ScalarType scalarType;
-                        GetTextureValueAndScalarType(node, out valueType, out scalarType);
-                        return IntrinsicTypes.CreateRWTextureType(predefinedObjectType, valueType, scalarType);
-                    }
+                    return IntrinsicTypes.CreateObjectType(predefinedObjectType, BindTextureValueType(node));
                 case PredefinedObjectType.AppendStructuredBuffer:
                 case PredefinedObjectType.ConsumeStructuredBuffer:
                 case PredefinedObjectType.StructuredBuffer:
@@ -229,33 +274,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 case PredefinedObjectType.PointStream:
                 case PredefinedObjectType.LineStream:
                 case PredefinedObjectType.TriangleStream:
-                    {
-                        var valueTypeSyntax = (TypeSyntax) node.TemplateArgumentList.Arguments[0];
-                        var valueType = Bind(valueTypeSyntax, x => BindType(x, null)).TypeSymbol;
-                        switch (predefinedObjectType)
-                        {
-                            case PredefinedObjectType.AppendStructuredBuffer:
-                                return IntrinsicTypes.CreateAppendStructuredBufferType(valueType);
-                            case PredefinedObjectType.ConsumeStructuredBuffer:
-                                return IntrinsicTypes.CreateConsumeStructuredBufferType(valueType);
-                            case PredefinedObjectType.StructuredBuffer:
-                                return IntrinsicTypes.CreateStructuredBufferType(valueType);
-                            case PredefinedObjectType.RWStructuredBuffer:
-                                return IntrinsicTypes.CreateRWStructuredBufferType(valueType);
-                            case PredefinedObjectType.RasterizerOrderedStructuredBuffer:
-                                return IntrinsicTypes.CreateRasterizerOrderedStructuredBufferType(valueType);
-                            case PredefinedObjectType.InputPatch:
-                                return IntrinsicTypes.CreateInputPatchType(valueType);
-                            case PredefinedObjectType.OutputPatch:
-                                return IntrinsicTypes.CreateOutputPatchType(valueType);
-                            case PredefinedObjectType.PointStream:
-                            case PredefinedObjectType.LineStream:
-                            case PredefinedObjectType.TriangleStream:
-                                return IntrinsicTypes.CreateStreamOutputType(predefinedObjectType, valueType);
-                            default:
-                                throw new ArgumentOutOfRangeException();
-                        }
-                    }
+                    return IntrinsicTypes.CreateObjectType(predefinedObjectType, BindValueType(node));
                 case PredefinedObjectType.ByteAddressBuffer:
                     return IntrinsicTypes.ByteAddressBuffer;
                 case PredefinedObjectType.RayQuery:
@@ -300,38 +319,36 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             }
         }
 
-        private void GetTextureValueAndScalarType(PredefinedObjectTypeSyntax node, out TypeSymbol valueType, out ScalarType scalarType)
+        private TypeSymbol BindTextureValueType(PredefinedObjectTypeSyntax node)
         {
-            if (node.TemplateArgumentList != null)
-            {
-                var valueTypeSyntax = (TypeSyntax) node.TemplateArgumentList.Arguments[0];
-                if (valueTypeSyntax is ModifiedTypeSyntax modifiedType)
-                {
-                    valueTypeSyntax = modifiedType.Type;
-                }
-                valueType = Bind(valueTypeSyntax, x => BindType(x, null)).TypeSymbol;
-                switch (valueTypeSyntax.Kind)
-                {
-                    case SyntaxKind.PredefinedScalarType:
-                        scalarType = TypeFacts.GetScalarType((ScalarTypeSyntax) valueTypeSyntax);
-                        break;
-                    case SyntaxKind.PredefinedVectorType:
-                        scalarType = TypeFacts.GetVectorType(((VectorTypeSyntax) valueTypeSyntax).TypeToken.Kind).Item1;
-                        break;
-                    case SyntaxKind.PredefinedGenericVectorType:
-                        scalarType = TypeFacts.GetScalarType(((GenericVectorTypeSyntax) valueTypeSyntax).ScalarType);
-                        break;
-                    default:
-                        Diagnostics.ReportInvalidType(valueTypeSyntax);
-                        scalarType = ScalarType.Float;
-                        break;
-                }
-            }
-            else
-            {
-                valueType = IntrinsicTypes.Float4;
-                scalarType = ScalarType.Float;
-            }
+            if (node.TemplateArgumentList == null)
+                return IntrinsicTypes.Float4;
+
+            var valueType = BindValueType(node);
+
+            if (!(valueType is IntrinsicScalarTypeSymbol)
+                && !(valueType is IntrinsicVectorTypeSymbol)
+                && !valueType.IsError()
+                && !valueType.IsDependent()
+                && node.TemplateArgumentList.Arguments[0] is TypeSyntax valueTypeSyntax)
+                Diagnostics.ReportInvalidType(valueTypeSyntax);
+
+            return valueType;
+        }
+
+        /// <summary>
+        /// Binds the type in "StructuredBuffer&lt;Type>".
+        /// </summary>
+        private TypeSymbol BindValueType(PredefinedObjectTypeSyntax node)
+        {
+            if (!(node.TemplateArgumentList?.Arguments.FirstOrDefault() is TypeSyntax valueTypeSyntax))
+                return TypeFacts.Unknown;
+
+            // Modifiers such as "snorm" don't change the type.
+            if (valueTypeSyntax is ModifiedTypeSyntax modifiedType)
+                valueTypeSyntax = modifiedType.Type;
+
+            return Bind(valueTypeSyntax, x => BindType(x, null)).TypeSymbol.GetUnderlyingType();
         }
     }
 }

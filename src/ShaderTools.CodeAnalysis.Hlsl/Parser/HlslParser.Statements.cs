@@ -553,14 +553,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 if (Current.Kind != SyntaxKind.IdentifierToken)
                     return false;
 
-                NextToken();
+                TryScanTypeArgumentList(NextToken());
 
                 while (Current.Kind == SyntaxKind.ColonColonToken)
                 {
                     NextToken();
                     if (Current.Kind != SyntaxKind.IdentifierToken)
                         return false;
-                    NextToken();
+                    TryScanTypeArgumentList(NextToken());
                 }
 
                 if (Current.Kind == SyntaxKind.OpenParenToken) // Indicates a function, not variable declaration.

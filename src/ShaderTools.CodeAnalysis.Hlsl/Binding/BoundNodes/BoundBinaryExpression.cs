@@ -10,15 +10,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
         public BoundExpression Right { get; }
         public OverloadResolutionResult<BinaryOperatorSignature> Result { get; }
 
-        public override TypeSymbol Type => Result.Selected == null ? TypeFacts.Unknown : Result.Selected.Signature.ReturnType;
+        private readonly TypeSymbol _dependentType;
 
-        public BoundBinaryExpression(BinaryOperatorKind operatorKind, BoundExpression left, BoundExpression right, OverloadResolutionResult<BinaryOperatorSignature> result)
+        public override TypeSymbol Type => _dependentType ?? (Result.Selected == null ? TypeFacts.Unknown : Result.Selected.Signature.ReturnType);
+
+        public BoundBinaryExpression(BinaryOperatorKind operatorKind, BoundExpression left, BoundExpression right, OverloadResolutionResult<BinaryOperatorSignature> result, TypeSymbol dependentType = null)
             : base(BoundNodeKind.BinaryExpression)
         {
             OperatorKind = operatorKind;
             Left = left;
             Right = right;
             Result = result;
+            _dependentType = dependentType;
         }
     }
 }

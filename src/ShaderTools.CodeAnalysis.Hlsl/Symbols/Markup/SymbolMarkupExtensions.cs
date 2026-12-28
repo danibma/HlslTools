@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Linq;
 using ShaderTools.CodeAnalysis.Symbols;
 using ShaderTools.CodeAnalysis.Symbols.Markup;
 
@@ -36,6 +37,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols.Markup
                 case SymbolKind.Struct:
                 case SymbolKind.Interface:
                     markup.AppendTypeDeclaration((TypeSymbol) symbol, format);
+                    break;
+                case SymbolKind.TypeParameter:
+                    markup.AppendTypeParameter((TypeSymbol) symbol, format);
                     break;
                 case SymbolKind.Namespace:
                     markup.AppendNamespace((NamespaceSymbol) symbol, format);
@@ -79,10 +83,49 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols.Markup
             else
                 markup.AppendName(SymbolMarkupKind.FunctionName, symbol.Name);
 
+            if (format != SymbolDisplayFormat.NavigateTo && format != SymbolDisplayFormat.NavigationBar)
+                markup.AppendTemplateArguments(symbol.TemplateParameters, symbol.TemplateArguments);
+
             if (format == SymbolDisplayFormat.MinimallyQualifiedWithoutParameters)
                 return;
 
             markup.AppendParameters(symbol.Parameters, format);
+        }
+
+        /// <summary>
+        /// Appends "&lt;float>" for a template that is used with specific arguments, and "&lt;T>" for the template itself.
+        /// </summary>
+        private static void AppendTemplateArguments(this ICollection<SymbolMarkupToken> markup, ImmutableArray<ITemplateParameterSymbol> parameters, ImmutableArray<TemplateArgument> arguments)
+        {
+            var names = arguments.IsEmpty
+                ? parameters.Select(x => x.Name).ToList()
+                : arguments.Select(x => x.Name).ToList();
+
+            if (names.Count == 0)
+                return;
+
+            markup.AppendPunctuation("<");
+            for (var i = 0; i < names.Count; i++)
+            {
+                if (i > 0)
+                {
+                    markup.AppendPunctuation(",");
+                    markup.AppendSpace();
+                }
+                markup.AppendPlainText(names[i]);
+            }
+            markup.AppendPunctuation(">");
+        }
+
+        private static void AppendTypeParameter(this ICollection<SymbolMarkupToken> markup, TypeSymbol symbol, SymbolDisplayFormat format)
+        {
+            if (format == SymbolDisplayFormat.QuickInfo && symbol is TypeParameterSymbol)
+            {
+                markup.AppendPlainText("(type parameter)");
+                markup.AppendSpace();
+            }
+
+            markup.AppendTypeName(symbol);
         }
 
         private static void AppendParameters(this ICollection<SymbolMarkupToken> markup, ImmutableArray<ParameterSymbol> parameters, SymbolDisplayFormat format)
@@ -253,12 +296,17 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols.Markup
             {
                 case SymbolKind.Class:
                     markup.AppendName(SymbolMarkupKind.ClassName, symbol.Name);
+                    markup.AppendStructTemplateParameters(symbol);
                     break;
                 case SymbolKind.Interface:
                     markup.AppendName(SymbolMarkupKind.InterfaceName, symbol.Name);
                     break;
                 case SymbolKind.Struct:
                     markup.AppendName(SymbolMarkupKind.StructName, symbol.Name);
+                    markup.AppendStructTemplateParameters(symbol);
+                    break;
+                case SymbolKind.TypeParameter:
+                    markup.AppendName(SymbolMarkupKind.IntrinsicTypeName, symbol.Name);
                     break;
                 case SymbolKind.IntrinsicMatrixType:
                 case SymbolKind.IntrinsicObjectType:
@@ -272,6 +320,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols.Markup
                     markup.AppendName(SymbolMarkupKind.IntrinsicTypeName, symbol.Name);
                     break;
             }
+        }
+
+        private static void AppendStructTemplateParameters(this ICollection<SymbolMarkupToken> markup, TypeSymbol symbol)
+        {
+            // The names of structs with specific arguments already include the arguments.
+            if (symbol is StructSymbol structSymbol && structSymbol.IsTemplateDefinition)
+                markup.AppendTemplateArguments(structSymbol.TemplateParameters, ImmutableArray<TemplateArgument>.Empty);
         }
 
         private static void AppendSemantic(this ICollection<SymbolMarkupToken> markup, SemanticSymbol symbol)

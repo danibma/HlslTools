@@ -320,6 +320,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
             if (parent.Kind == SyntaxKind.SkippedTokensTrivia)
                 return true;
 
+            // Template arguments can be types or values.
+            if (parent.Kind == SyntaxKind.TemplateArgumentList || parent.Kind == SyntaxKind.SizeofExpression)
+                return true;
+
             if (parent.Kind == SyntaxKind.ExpressionStatement && ((ExpressionStatementSyntax) parent).Expression.Kind == SyntaxKind.IdentifierName)
                 return true;
 

@@ -14,13 +14,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
 
         public OverloadResolutionResult<IndexerSymbolSignature> Result { get; }
 
-        public BoundElementAccessExpression(BoundExpression expression, BoundExpression index, OverloadResolutionResult<IndexerSymbolSignature> result)
+        public BoundElementAccessExpression(BoundExpression expression, BoundExpression index, OverloadResolutionResult<IndexerSymbolSignature> result, TypeSymbol dependentType = null)
             : base(BoundNodeKind.ElementAccessExpression)
         {
             Expression = expression;
             Index = index;
             Result = result;
-            Type = Symbol?.ValueType ?? TypeFacts.Unknown;
+            Type = dependentType ?? Symbol?.ValueType.GetUnderlyingType() ?? TypeFacts.Unknown;
         }
     }
 }

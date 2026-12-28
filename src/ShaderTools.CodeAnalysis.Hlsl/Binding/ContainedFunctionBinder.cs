@@ -18,7 +18,15 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         protected override IEnumerable<Binder> GetAdditionalParentBinders()
         {
-            return _containerBinder.GetBinderChain();
+            // The definition has its own names for the parameters of the container's template,
+            // so look for those first and ignore the container's.
+            for (var binder = Parent; binder != null; binder = binder.Parent)
+                if (binder is TemplateBinder)
+                    yield return binder;
+
+            foreach (var binder in _containerBinder.GetBinderChain())
+                if (!(binder is TemplateBinder))
+                    yield return binder;
         }
     }
 }

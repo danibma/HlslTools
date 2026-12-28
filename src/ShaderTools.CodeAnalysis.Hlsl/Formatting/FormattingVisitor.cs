@@ -652,11 +652,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
 
             FormatToken(node.FirstCommaToken, trailing: TrailingFormattingOperation.EnsureTrailingWhitespace);
 
-            FormatToken(node.RowsToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+            Visit(node.Rows);
 
             FormatToken(node.SecondCommaToken, trailing: TrailingFormattingOperation.EnsureTrailingWhitespace);
 
-            FormatToken(node.ColsToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+            Visit(node.Cols);
 
             FormatToken(node.GreaterThanToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
         }
@@ -671,7 +671,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
 
             FormatToken(node.CommaToken, trailing: TrailingFormattingOperation.EnsureTrailingWhitespace);
 
-            FormatToken(node.SizeToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+            Visit(node.Size);
 
             FormatToken(node.GreaterThanToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
         }
@@ -681,11 +681,17 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
             FormatToken(node.Name,
                 LeadingFormattingOperation.EnsureLeadingWhitespace,
                 TrailingFormattingOperation.RemoveTrailingWhitespace);
+
+            if (node.TemplateArgumentList != null)
+                Visit(node.TemplateArgumentList);
         }
 
         public override void VisitIdentifierName(IdentifierNameSyntax node)
         {
             FormatToken(node.Name, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+
+            if (node.TemplateArgumentList != null)
+                Visit(node.TemplateArgumentList);
         }
 
         public override void VisitIfDirectiveTrivia(IfDirectiveTriviaSyntax node)
@@ -798,7 +804,26 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
 
             FormatToken(node.Name, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
 
+            if (node.TemplateArgumentList != null)
+                Visit(node.TemplateArgumentList);
+
             Visit(node.ArgumentList);
+        }
+
+        public override void VisitArrayType(ArrayTypeSyntax node)
+        {
+            Visit(node.ElementType);
+
+            foreach (var arrayRankSpecifier in node.ArrayRankSpecifiers)
+                Visit(arrayRankSpecifier);
+        }
+
+        public override void VisitModifiedType(ModifiedTypeSyntax node)
+        {
+            foreach (var modifier in node.Modifiers)
+                FormatToken(modifier, trailing: TrailingFormattingOperation.EnsureTrailingWhitespace);
+
+            Visit(node.Type);
         }
 
         public override void VisitNamespace(NamespaceSyntax node)
@@ -1121,7 +1146,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
         {
             FormatToken(node.StructKeyword, LeadingFormattingOperation.EnsureLeadingNewline, TrailingFormattingOperation.EnsureTrailingWhitespace);
 
-            FormatToken(node.Name);
+            if (node.TemplateArgumentList != null)
+            {
+                FormatToken(node.Name, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+                Visit(node.TemplateArgumentList);
+            }
+            else
+            {
+                FormatToken(node.Name);
+            }
+
+            if (node.IsForwardDeclaration)
+                return;
 
             if (node.BaseList != null)
                 Visit(node.BaseList);
@@ -1217,6 +1253,59 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
             FormatCommaSeparatedSyntaxList(node.Arguments);
 
             FormatToken(node.GreaterThanToken, LeadingFormattingOperation.RemoveLeadingWhitespace, TrailingFormattingOperation.RemoveTrailingWhitespace);
+        }
+
+        private SyntaxToken _tokenToKeepOnSameLine;
+
+        public override void VisitTemplateDeclaration(TemplateDeclarationSyntax node)
+        {
+            FormatToken(node.TemplateKeyword, LeadingFormattingOperation.EnsureLeadingNewline, TrailingFormattingOperation.RemoveTrailingWhitespace);
+
+            FormatToken(node.LessThanToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+
+            FormatCommaSeparatedSyntaxList(node.Parameters);
+
+            FormatToken(node.GreaterThanToken, LeadingFormattingOperation.RemoveLeadingWhitespace);
+
+            // Both "template<typename T> struct Foo" and a line break before "struct" are common, so don't change it.
+            if (!node.GreaterThanToken.TrailingTrivia.Any(x => x.Kind == SyntaxKind.EndOfLineTrivia))
+                _tokenToKeepOnSameLine = node.Declaration.GetFirstTokenInDescendants();
+
+            Visit(node.Declaration);
+        }
+
+        public override void VisitTemplateParameter(TemplateParameterSyntax node)
+        {
+            if (node.TypeKeyword != null)
+                FormatToken(node.TypeKeyword, trailing: node.Name != null || node.EqualsToken != null
+                    ? TrailingFormattingOperation.EnsureTrailingWhitespace
+                    : TrailingFormattingOperation.RemoveTrailingWhitespace);
+            else
+                Visit(node.Type);
+
+            if (node.Name != null)
+            {
+                FormatToken(node.Name,
+                    node.Type != null ? LeadingFormattingOperation.EnsureLeadingWhitespace : (LeadingFormattingOperation?) null,
+                    TrailingFormattingOperation.RemoveTrailingWhitespace);
+            }
+
+            if (node.EqualsToken != null)
+            {
+                FormatToken(node.EqualsToken, LeadingFormattingOperation.EnsureLeadingWhitespace, TrailingFormattingOperation.EnsureTrailingWhitespace);
+                Visit(node.Default);
+            }
+        }
+
+        public override void VisitSizeofExpression(SizeofExpressionSyntax node)
+        {
+            FormatToken(node.SizeofKeyword, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+
+            FormatToken(node.OpenParenToken, trailing: TrailingFormattingOperation.RemoveTrailingWhitespace);
+
+            Visit(node.Operand);
+
+            FormatToken(node.CloseParenToken, LeadingFormattingOperation.RemoveLeadingWhitespace, TrailingFormattingOperation.RemoveTrailingWhitespace);
         }
 
         public override void VisitTypeDeclarationStatement(TypeDeclarationStatementSyntax node)
@@ -1878,6 +1967,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Formatting
 
             foreach (var trivia in token.LeadingTrivia)
                 Visit(trivia);
+
+            if (leading == LeadingFormattingOperation.EnsureLeadingNewline && token == _tokenToKeepOnSameLine)
+                leading = LeadingFormattingOperation.EnsureLeadingWhitespace;
 
             if (leading != null)
                 switch (leading.Value)

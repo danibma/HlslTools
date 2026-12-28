@@ -197,6 +197,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 case SyntaxKind.TechniqueKeyword:
                 case SyntaxKind.Technique10Keyword:
                 case SyntaxKind.Technique11Keyword:
+                case SyntaxKind.TemplateKeyword:
                     return true;
 
                 default:
@@ -226,7 +227,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
         private bool IsPossibleClassMember()
         {
-            return IsPossibleFunctionDeclaration() || IsPossibleDeclarationStatement();
+            return Current.Kind == SyntaxKind.TemplateKeyword || IsPossibleFunctionDeclaration() || IsPossibleDeclarationStatement();
         }
 
         private bool IsPossibleStatement()
@@ -244,6 +245,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 case SyntaxKind.SwitchKeyword:
                 case SyntaxKind.WhileKeyword:
                 case SyntaxKind.TypedefKeyword:
+                case SyntaxKind.TypenameKeyword:
                 case SyntaxKind.OpenBraceToken:
                 case SyntaxKind.OpenBracketToken:
                 case SyntaxKind.SemiToken:

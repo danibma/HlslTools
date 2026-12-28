@@ -54,6 +54,7 @@ namespace ShaderTools.CodeAnalysis.Shared.Extensions
                 case SymbolKind.ConstantBuffer:
                     return Glyph.Structure;
                 case SymbolKind.TypeAlias:
+                case SymbolKind.TypeParameter:
                     return Glyph.Typedef;
                 default:
                     throw new ArgumentOutOfRangeException();

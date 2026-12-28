@@ -16,7 +16,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
             Condition = condition;
             Consequence = consequence;
             Alternative = alternative;
-            Type = consequence.Type;
+            Type = alternative.Type.IsDependent() ? alternative.Type : consequence.Type;
         }
     }
 }

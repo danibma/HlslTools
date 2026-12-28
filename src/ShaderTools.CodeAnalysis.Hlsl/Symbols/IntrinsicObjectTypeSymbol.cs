@@ -13,8 +13,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
             PredefinedType = predefinedType;
         }
 
+        /// <summary>
+        /// The type between the angle brackets, or null.
+        /// </summary>
+        internal TypeSymbol ValueType { get; set; }
+
         private bool Equals(IntrinsicObjectTypeSymbol other)
         {
+            if (ValueType != null && other.ValueType != null)
+                return PredefinedType == other.PredefinedType && ValueType.Equals(other.ValueType);
+
             return base.Equals(other) && PredefinedType == other.PredefinedType;
         }
 

@@ -25,6 +25,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
             Parent = parent;
         }
 
+        /// <summary>
+        /// For symbols that were made by using a template, the symbol in the template itself. Otherwise, this symbol.
+        /// </summary>
+        public virtual Symbol OriginalDefinition => this;
+
         public abstract SyntaxTreeBase SourceTree { get; }
         public abstract ImmutableArray<SourceRange> Locations { get; }
         public abstract ImmutableArray<SyntaxNodeBase> DeclaringSyntaxNodes { get; }

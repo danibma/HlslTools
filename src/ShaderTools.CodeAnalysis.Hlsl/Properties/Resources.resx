@@ -294,4 +294,13 @@
   <data name="InvalidType" xml:space="preserve">
     <value>'{0}' is not allowed here.</value>
   </data>
+  <data name="InvalidTemplateArgument" xml:space="preserve">
+    <value>'{0}' can't be used for this template parameter.</value>
+  </data>
+  <data name="WrongTemplateArgumentCount" xml:space="preserve">
+    <value>Wrong number of template arguments for '{0}'.</value>
+  </data>
+  <data name="NotATemplate" xml:space="preserve">
+    <value>'{0}' is not a template.</value>
+  </data>
 </root>

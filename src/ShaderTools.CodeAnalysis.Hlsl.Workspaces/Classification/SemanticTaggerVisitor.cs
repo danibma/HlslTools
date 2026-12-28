@@ -83,6 +83,15 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Classification
             base.VisitFunctionDeclaration(node);
         }
 
+        public override void VisitTemplateParameter(TemplateParameterSyntax node)
+        {
+            var symbol = _semanticModel.GetDeclaredSymbol(node);
+            if (symbol != null)
+                CreateTag(node.Name, GetClassificationType(symbol));
+
+            base.VisitTemplateParameter(node);
+        }
+
         public override void VisitVariableDeclarator(VariableDeclaratorSyntax node)
         {
             var symbol = _semanticModel.GetDeclaredSymbol(node);
@@ -156,8 +165,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Classification
 
         public override void VisitFieldAccessExpression(FieldAccessExpressionSyntax node)
         {
+            // The members of a template's type parameter aren't known, but it must be a field.
             var symbol = _semanticModel.GetSymbol(node);
-            if (symbol != null)
+            if (symbol != null || _semanticModel.GetExpressionType(node.Expression)?.IsDependent() == true)
                 CreateTag(node.Name, HlslClassificationTypeNames.FieldIdentifier);
 
             base.VisitFieldAccessExpression(node);
@@ -166,7 +176,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Classification
         public override void VisitMethodInvocationExpression(MethodInvocationExpressionSyntax node)
         {
             var symbol = _semanticModel.GetSymbol(node);
-            if (symbol != null)
+            if (symbol != null || _semanticModel.GetExpressionType(node.Target)?.IsDependent() == true)
                 CreateTag(node.Name, HlslClassificationTypeNames.MethodIdentifier);
 
             base.VisitMethodInvocationExpression(node);
@@ -223,6 +233,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Classification
                     return HlslClassificationTypeNames.InterfaceIdentifier;
                 case SymbolKind.TypeAlias:
                     return GetClassificationType(((TypeAliasSymbol) symbol).ValueType);
+                case SymbolKind.TypeParameter:
+                    return HlslClassificationTypeNames.StructIdentifier;
                 case SymbolKind.Function:
                     return HlslClassificationTypeNames.FunctionIdentifier;
                 default:

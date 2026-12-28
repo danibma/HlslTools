@@ -590,5 +590,32 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Properties {
                 return ResourceManager.GetString("UnterminatedString", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to '{0}' can't be used for this template parameter..
+        /// </summary>
+        internal static string InvalidTemplateArgument {
+            get {
+                return ResourceManager.GetString("InvalidTemplateArgument", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Wrong number of template arguments for '{0}'..
+        /// </summary>
+        internal static string WrongTemplateArgumentCount {
+            get {
+                return ResourceManager.GetString("WrongTemplateArgumentCount", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to '{0}' is not a template..
+        /// </summary>
+        internal static string NotATemplate {
+            get {
+                return ResourceManager.GetString("NotATemplate", resourceCulture);
+            }
+        }
     }
 }

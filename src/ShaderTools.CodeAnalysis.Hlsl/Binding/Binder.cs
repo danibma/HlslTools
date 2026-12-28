@@ -24,6 +24,21 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         internal virtual Symbol ContainingMember => Parent.ContainingMember;
 
+        /// <summary>
+        /// The binder that declarations are added to.
+        /// </summary>
+        internal virtual Binder DeclarationBinder => this;
+
+        /// <summary>
+        /// The struct whose members this binder can see, not including structs of parent binders.
+        /// </summary>
+        internal virtual StructSymbol EnclosingStruct => null;
+
+        internal Binder CreateConstructedStructBinder(StructSymbol structSymbol)
+        {
+            return new ConstructedStructBinder(_sharedBinderState, Parent, structSymbol);
+        }
+
         internal List<Diagnostic> Diagnostics => _sharedBinderState.Diagnostics;
 
         public static BindingResult Bind(SyntaxNode syntaxRoot, CancellationToken cancellationToken)

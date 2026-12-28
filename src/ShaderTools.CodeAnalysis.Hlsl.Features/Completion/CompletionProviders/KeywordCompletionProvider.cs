@@ -112,6 +112,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Completion.CompletionProviders
             if (isTypeDeclarationContext)
                 yield return SyntaxKind.StructKeyword;
 
+            if (isTypeDeclarationContext)
+                yield return SyntaxKind.TemplateKeyword;
+
             if (isStatementContext)
                 yield return SyntaxKind.SwitchKeyword;
 

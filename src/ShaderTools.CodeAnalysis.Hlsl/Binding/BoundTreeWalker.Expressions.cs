@@ -60,12 +60,21 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
                 case BoundNodeKind.VariableExpression:
                     VisitVariableExpression((BoundVariableExpression) node);
                     break;
+                case BoundNodeKind.SizeofExpression:
+                    VisitSizeofExpression((BoundSizeofExpression) node);
+                    break;
                 case BoundNodeKind.CompileExpression:
                     VisitCompileExpression((BoundCompileExpression)node);
                     break;
                 default:
                     throw new InvalidOperationException(node.Kind.ToString());
             }
+        }
+
+        protected virtual void VisitSizeofExpression(BoundSizeofExpression node)
+        {
+            if (!(node.Operand is BoundType))
+                VisitExpression(node.Operand);
         }
 
         protected virtual void VisitCompileExpression(BoundCompileExpression node)

@@ -37,6 +37,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
         CompoundExpression,
         ArrayInitializerExpression,
         CompileExpression,
+        SizeofExpression,
 
         // Statements
         Block,
@@ -64,6 +65,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
         Pass,
         Typedef,
         TypeAlias,
+        TemplateDeclaration,
+        TemplateParameter,
 
         // Other
         EqualsValue,

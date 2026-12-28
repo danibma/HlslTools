@@ -635,6 +635,70 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
             return AllMatrixTypes[(((int)scalarType - 1) * 16) + ((numRows - 1) * 4) + (numCols - 1)];
         }
 
+        /// <summary>
+        /// Creates an object type that has another type between angle brackets, such as "StructuredBuffer&lt;float>".
+        /// </summary>
+        internal static IntrinsicObjectTypeSymbol CreateObjectType(PredefinedObjectType objectType, TypeSymbol valueType)
+        {
+            var result = CreateObjectTypeCore(objectType, valueType);
+            result.ValueType = valueType;
+            return result;
+        }
+
+        private static IntrinsicObjectTypeSymbol CreateObjectTypeCore(PredefinedObjectType objectType, TypeSymbol valueType)
+        {
+            var scalarType = (valueType as IntrinsicNumericTypeSymbol)?.ScalarType ?? ScalarType.Float;
+            switch (objectType)
+            {
+                case PredefinedObjectType.Buffer:
+                case PredefinedObjectType.Texture1D:
+                case PredefinedObjectType.Texture1DArray:
+                case PredefinedObjectType.Texture2D:
+                case PredefinedObjectType.Texture2DArray:
+                case PredefinedObjectType.Texture3D:
+                case PredefinedObjectType.TextureCube:
+                case PredefinedObjectType.TextureCubeArray:
+                case PredefinedObjectType.Texture2DMS:
+                case PredefinedObjectType.Texture2DMSArray:
+                    return CreateTextureType(objectType, valueType, scalarType);
+                case PredefinedObjectType.RWBuffer:
+                case PredefinedObjectType.RasterizerOrderedBuffer:
+                case PredefinedObjectType.RWTexture1D:
+                case PredefinedObjectType.RWTexture1DArray:
+                case PredefinedObjectType.RWTexture2D:
+                case PredefinedObjectType.RWTexture2DArray:
+                case PredefinedObjectType.RWTexture3D:
+                case PredefinedObjectType.RasterizerOrderedTexture1D:
+                case PredefinedObjectType.RasterizerOrderedTexture1DArray:
+                case PredefinedObjectType.RasterizerOrderedTexture2D:
+                case PredefinedObjectType.RasterizerOrderedTexture2DArray:
+                case PredefinedObjectType.RasterizerOrderedTexture3D:
+                    return CreateRWTextureType(objectType, valueType, scalarType);
+                case PredefinedObjectType.AppendStructuredBuffer:
+                    return CreateAppendStructuredBufferType(valueType);
+                case PredefinedObjectType.ConsumeStructuredBuffer:
+                    return CreateConsumeStructuredBufferType(valueType);
+                case PredefinedObjectType.StructuredBuffer:
+                    return CreateStructuredBufferType(valueType);
+                case PredefinedObjectType.RWStructuredBuffer:
+                    return CreateRWStructuredBufferType(valueType);
+                case PredefinedObjectType.RasterizerOrderedStructuredBuffer:
+                    return CreateRasterizerOrderedStructuredBufferType(valueType);
+                case PredefinedObjectType.InputPatch:
+                    return CreateInputPatchType(valueType);
+                case PredefinedObjectType.OutputPatch:
+                    return CreateOutputPatchType(valueType);
+                case PredefinedObjectType.PointStream:
+                case PredefinedObjectType.LineStream:
+                case PredefinedObjectType.TriangleStream:
+                    return CreateStreamOutputType(objectType, valueType);
+                case PredefinedObjectType.ConstantBuffer:
+                    return CreateConstantBufferType(valueType);
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(objectType), objectType.ToString());
+            }
+        }
+
         public static IntrinsicObjectTypeSymbol CreateRWTextureType(PredefinedObjectType textureType, TypeSymbol valueType, ScalarType scalarType)
         {
             string name, documentation;
@@ -1547,6 +1611,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         public static readonly IntrinsicObjectTypeSymbol RWByteAddressBuffer;
         public static readonly IntrinsicObjectTypeSymbol RasterizerOrderedByteAddressBuffer;
 
+        private static readonly TypeParameterSymbol LoadT = new TypeParameterSymbol("T", "The type of the value to load.");
+        private static readonly TypeParameterSymbol StoreT = new TypeParameterSymbol("T", "The type of the value to store.");
+
         private static FunctionSymbol[] CreateRWByteAddressBufferMethods(TypeSymbol t)
         {
             return CreateByteAddressBufferMethods(t)
@@ -1617,6 +1684,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
                             new ParameterSymbol("originalValue", "The original value.", m, Uint, ParameterDirection.Out)
                         }),
 
+                    new FunctionSymbol("Store", "Sets one templated value.", t, Void,
+                        m => new[]
+                        {
+                            new ParameterSymbol("address", "The input address in bytes, which must be a multiple of 4.", m, Uint),
+                            new ParameterSymbol("value", "The input value.", m, StoreT)
+                        }, typeParameters: StoreT),
                     new FunctionSymbol("Store", "Sets one value.", t, Void,
                         m => new[]
                         {
@@ -1649,6 +1722,17 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         {
             return new[]
             {
+                new FunctionSymbol("Load", "Gets one templated value from a read-only buffer indexed in bytes.", t, LoadT,
+                    m => new[]
+                    {
+                        new ParameterSymbol("location", "The input address in bytes, which must be a multiple of 4.", m, Int)
+                    }, typeParameters: LoadT),
+                new FunctionSymbol("Load", "Gets one templated value and the status of the operation from a read-only buffer indexed in bytes.", t, LoadT,
+                    m => new[]
+                    {
+                        new ParameterSymbol("location", "The input address in bytes, which must be a multiple of 4.", m, Int),
+                        new ParameterSymbol("status", "The status of the operation.", m, Uint, ParameterDirection.Out)
+                    }, typeParameters: LoadT),
                 new FunctionSymbol("GetDimensions", "Gets the resource dimensions.", t, Void,
                     m => new[]
                     {

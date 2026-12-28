@@ -8,7 +8,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
             : base(BoundNodeKind.VariableExpression)
         {
             Symbol = variableSymbol;
-            Type = variableSymbol?.ValueType;
+            Type = variableSymbol?.ValueType?.GetUnderlyingType();
         }
 
         public override TypeSymbol Type { get; }

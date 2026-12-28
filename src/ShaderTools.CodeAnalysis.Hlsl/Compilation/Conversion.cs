@@ -33,8 +33,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Compilation
 
         internal static Conversion Classify(TypeSymbol sourceType, TypeSymbol targetType, ParameterDirection direction)
         {
+            sourceType = sourceType.GetUnderlyingType();
+            targetType = targetType.GetUnderlyingType();
+
             if (sourceType.Equals(targetType))
                 return Identity;
+
+            if (sourceType.IsDependent() || targetType.IsDependent())
+                return new Conversion(true, false, false, ConversionTypes.None);
 
             // First, make sure we have a conversion from argument to parameter.
             switch (direction)

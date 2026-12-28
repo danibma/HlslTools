@@ -125,6 +125,14 @@
       <summary></summary>
     </TypeComment>
   </AbstractNode>
+  <Node Name="ArrayTypeSyntax" Base="TypeSyntax">
+    <TypeComment>
+      <summary>An array type that isn't part of a declaration, such as the template argument in "Load&lt;int[2]&gt;(0)".</summary>
+    </TypeComment>
+    <Kind Name="ArrayType"/>
+    <Field Name="ElementType" Type="TypeSyntax" />
+    <Field Name="ArrayRankSpecifiers" Type="List&lt;ArrayRankSpecifierSyntax&gt;" />
+  </Node>
   <Node Name="ModifiedTypeSyntax" Base="TypeSyntax">
     <Kind Name="ModifiedType"/>
     <Field Name="Modifiers" Type="List&lt;SyntaxToken&gt;" />
@@ -1005,11 +1013,10 @@
       </PropertyComment>
       <Kind Name="LessThanToken"/>
     </Field>
-    <Field Name="ScalarType" Type="ScalarTypeSyntax">
+    <Field Name="ScalarType" Type="TypeSyntax">
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
-      <Kind Name="PredefinedScalarType"/>
     </Field>
     <Field Name="FirstCommaToken" Type="SyntaxToken">
       <PropertyComment>
@@ -1017,7 +1024,7 @@
       </PropertyComment>
       <Kind Name="CommaToken"/>
     </Field>
-    <Field Name="RowsToken" Type="SyntaxToken">
+    <Field Name="Rows" Type="ExpressionSyntax">
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
@@ -1028,7 +1035,7 @@
       </PropertyComment>
       <Kind Name="CommaToken"/>
     </Field>
-    <Field Name="ColsToken" Type="SyntaxToken">
+    <Field Name="Cols" Type="ExpressionSyntax">
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
@@ -1058,11 +1065,10 @@
       </PropertyComment>
       <Kind Name="LessThanToken"/>
     </Field>
-    <Field Name="ScalarType" Type="ScalarTypeSyntax">
+    <Field Name="ScalarType" Type="TypeSyntax">
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
-      <Kind Name="PredefinedScalarType"/>
     </Field>
     <Field Name="CommaToken" Type="SyntaxToken">
       <PropertyComment>
@@ -1070,7 +1076,7 @@
       </PropertyComment>
       <Kind Name="CommaToken"/>
     </Field>
-    <Field Name="SizeToken" Type="SyntaxToken">
+    <Field Name="Size" Type="ExpressionSyntax">
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
@@ -1093,6 +1099,12 @@
         <summary></summary>
       </PropertyComment>
     </Field>
+    <Field Name="TemplateArgumentList" Type="TemplateArgumentListSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="TemplateArgumentList"/>
+    </Field>
   </Node>
 
   <Node Name="IdentifierNameSyntax" Base="NameSyntax">
@@ -1104,6 +1116,12 @@
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
+    </Field>
+    <Field Name="TemplateArgumentList" Type="TemplateArgumentListSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="TemplateArgumentList"/>
     </Field>
   </Node>
 
@@ -1282,6 +1300,12 @@
       <PropertyComment>
         <summary></summary>
       </PropertyComment>
+    </Field>
+    <Field Name="TemplateArgumentList" Type="TemplateArgumentListSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="TemplateArgumentList"/>
     </Field>
     <Field Name="ArgumentList" Type="ArgumentListSyntax">
       <PropertyComment>
@@ -1883,6 +1907,12 @@
       </PropertyComment>
       <Getter Name="NameToken" Override="true"/>
     </Field>
+    <Field Name="TemplateArgumentList" Type="TemplateArgumentListSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="TemplateArgumentList"/>
+    </Field>
     <Field Name="BaseList" Type="BaseListSyntax">
       <PropertyComment>
         <summary></summary>
@@ -1993,6 +2023,101 @@
         <summary></summary>
       </PropertyComment>
       <Kind Name="GreaterThanToken"/>
+    </Field>
+  </Node>
+  <Node Name="TemplateParameterSyntax" Base="SyntaxNode">
+    <TypeComment>
+      <summary></summary>
+    </TypeComment>
+    <Kind Name="TemplateParameter"/>
+    <Field Name="TypeKeyword" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+    <Field Name="Type" Type="TypeSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+    <Field Name="Name" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+    <Field Name="EqualsToken" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="EqualsToken"/>
+    </Field>
+    <Field Name="Default" Type="ExpressionSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+  </Node>
+  <Node Name="TemplateDeclarationSyntax" Base="SyntaxNode">
+    <TypeComment>
+      <summary></summary>
+    </TypeComment>
+    <Kind Name="TemplateDeclaration"/>
+    <Field Name="TemplateKeyword" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="TemplateKeyword"/>
+    </Field>
+    <Field Name="LessThanToken" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="LessThanToken"/>
+    </Field>
+    <Field Name="Parameters" Type="SeparatedSyntaxList&lt;TemplateParameterSyntax&gt;">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+    <Field Name="GreaterThanToken" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="GreaterThanToken"/>
+    </Field>
+    <Field Name="Declaration" Type="SyntaxNode">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+  </Node>
+  <Node Name="SizeofExpressionSyntax" Base="ExpressionSyntax">
+    <TypeComment>
+      <summary></summary>
+    </TypeComment>
+    <Kind Name="SizeofExpression"/>
+    <Field Name="SizeofKeyword" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="SizeofKeyword"/>
+    </Field>
+    <Field Name="OpenParenToken" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="OpenParenToken"/>
+    </Field>
+    <Field Name="Operand" Type="ExpressionSyntax">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+    </Field>
+    <Field Name="CloseParenToken" Type="SyntaxToken">
+      <PropertyComment>
+        <summary></summary>
+      </PropertyComment>
+      <Kind Name="CloseParenToken"/>
     </Field>
   </Node>
 

@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Immutable;
 using System.Diagnostics;
 using ShaderTools.CodeAnalysis.Hlsl.Syntax;
 using ShaderTools.CodeAnalysis.Symbols;
@@ -10,6 +11,35 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         public static readonly TypeSymbol Missing = new IntrinsicObjectTypeSymbol("[Missing]", string.Empty, PredefinedObjectType.Texture);
         public static readonly TypeSymbol Unknown = new IntrinsicObjectTypeSymbol("[Unknown]", string.Empty, PredefinedObjectType.Texture);
         public static readonly TypeSymbol Variadic = new IntrinsicObjectTypeSymbol("[Variadic]", string.Empty, PredefinedObjectType.Texture);
+
+        /// <summary>
+        /// The type of expressions inside a template whose type isn't known until the template is used.
+        /// </summary>
+        public static readonly TypeSymbol Dependent = new DependentTypeSymbol("<dependent>", DependentTypeKind.Unknown, ImmutableArray<TemplateArgument>.Empty, x => Dependent);
+
+        /// <summary>
+        /// Checks if a type isn't completely known because it uses the parameters of a template.
+        /// Problems with these types shouldn't be reported, because they might not exist when the template is used.
+        /// </summary>
+        public static bool IsDependent(this TypeSymbol type)
+        {
+            switch (type)
+            {
+                case TypeParameterSymbol _:
+                case DependentTypeSymbol _:
+                    return true;
+                case TypeAliasSymbol alias:
+                    return alias.ValueType.IsDependent();
+                case ArraySymbol array:
+                    return array.DependentDimension != null || array.ValueType.IsDependent();
+                case IntrinsicObjectTypeSymbol objectType:
+                    return objectType.ValueType != null && objectType.ValueType.IsDependent();
+                case StructSymbol structType:
+                    return structType.IsDependentCore;
+                default:
+                    return false;
+            }
+        }
 
         public static bool IsMissing(this TypeSymbol type)
         {
@@ -39,6 +69,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
 
         internal static bool HasExplicitConversionTo(this TypeSymbol left, TypeSymbol right)
         {
+            left = left.GetUnderlyingType();
+            right = right.GetUnderlyingType();
+
             if (left.Equals(right))
                 return true;
 
@@ -50,12 +83,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
 
         internal static bool HasImplicitConversionTo(this TypeSymbol left, TypeSymbol right)
         {
+            left = left.GetUnderlyingType();
+            right = right.GetUnderlyingType();
+
             if (left.Equals(right))
                 return true;
 
             // The generic placeholder type (used by raytracing intrinsics like TraceRay/ReportHit for
             // their user-defined payload/attribute parameter) is convertible to and from any type.
             if (ReferenceEquals(left, IntrinsicTypes.Template) || ReferenceEquals(right, IntrinsicTypes.Template))
+                return true;
+
+            if (left.IsDependent() || right.IsDependent())
                 return true;
 
             // TODO: Need to be able to implicitly cast classes to base class and interfaces?

@@ -267,6 +267,21 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Diagnostics
             diagnostics.Report(sourceRange, DiagnosticId.ImplicitTruncation, sourceType.Name, destinationType.Name);
         }
 
+        public static void ReportInvalidTemplateArgument(this ICollection<Diagnostic> diagnostics, ExpressionSyntax syntax)
+        {
+            diagnostics.Report(syntax.SourceRange, DiagnosticId.InvalidTemplateArgument, syntax.ToStringIgnoringMacroReferences());
+        }
+
+        public static void ReportWrongTemplateArgumentCount(this ICollection<Diagnostic> diagnostics, SyntaxToken name)
+        {
+            diagnostics.Report(name.SourceRange, DiagnosticId.WrongTemplateArgumentCount, name.ValueText);
+        }
+
+        public static void ReportNotATemplate(this ICollection<Diagnostic> diagnostics, SyntaxToken name)
+        {
+            diagnostics.Report(name.SourceRange, DiagnosticId.NotATemplate, name.ValueText);
+        }
+
         public static void ReportInvalidType(this ICollection<Diagnostic> diagnostics, TypeSyntax syntax)
         {
             diagnostics.Report(syntax.SourceRange, DiagnosticId.InvalidType, syntax.ToStringIgnoringMacroReferences());

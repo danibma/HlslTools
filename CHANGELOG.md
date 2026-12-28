@@ -15,6 +15,10 @@
 - [x] Support variadic macros (`#define X(a, ...)` and `__VA_ARGS__`).
 - [x] Allow modifiers in casts, such as `(const float4) x` and `(row_major float4x4) x`.
 - [x] Struct methods can use fields and methods that are declared after them.
+- [x] Support HLSL 2021 templates:
+  - Template functions, structs and methods, with type and value parameters, default arguments, specializations and argument deduction.
+  - `Load<T>` and `Store<T>` for byte address buffers, `sizeof`, and `>>` at the end of nested template arguments.
+  - Completion, hover, signature help, find references and formatting work with templates. Code that depends on a template parameter isn't checked for errors.
 - [x] Show signature help in VS Code when typing `(` or `,`.
 
 ## 1.1.300

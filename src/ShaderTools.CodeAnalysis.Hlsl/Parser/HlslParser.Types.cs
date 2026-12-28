@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
 using ShaderTools.CodeAnalysis.Hlsl.Diagnostics;
@@ -22,16 +23,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
 
             if (SyntaxFacts.IsPredefinedVectorType(token.Kind))
             {
-                if (token.Kind == SyntaxKind.VectorKeyword && Current.Kind == SyntaxKind.LessThanToken)
-                    return ParseGenericVectorType(token);
-                return ParseVectorType(token);
+                return ParsePossiblyGenericVectorType(token);
             }
 
             if (SyntaxFacts.IsPredefinedMatrixType(token.Kind))
             {
-                if (token.Kind == SyntaxKind.MatrixKeyword && Current.Kind == SyntaxKind.LessThanToken)
-                    return ParseGenericMatrixType(token);
-                return ParseMatrixType(token);
+                return ParsePossiblyGenericMatrixType(token);
             }
 
             if (SyntaxFacts.IsPredefinedObjectType(token))
@@ -124,7 +121,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         {
             var lessThan = Match(SyntaxKind.LessThanToken);
             var scalarOrVectorType = ParseScalarOrVectorType();
-            var greaterThan = Match(SyntaxKind.GreaterThanToken);
+            var greaterThan = MatchGreaterThanToken();
             var typeArgumentList = new TemplateArgumentListSyntax(lessThan,
                 new SeparatedSyntaxList<ExpressionSyntax>(new List<SyntaxNodeBase> { scalarOrVectorType }),
                 greaterThan);
@@ -134,23 +131,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         private PredefinedObjectTypeSyntax ParsePatchType(SyntaxToken token)
         {
             var lessThan = Match(SyntaxKind.LessThanToken);
-            var userDefinedType = ParseIdentifier();
+            var userDefinedType = ParseUserDefinedType();
             var comma = Match(SyntaxKind.CommaToken);
 
-            ExpressionSyntax controlPoints;
-            try
-            {
-                CommaIsSeparatorStack.Push(true);
-                _greaterThanTokenIsNotOperator = true;
-                controlPoints = ParseExpression();
-            }
-            finally
-            {
-                _greaterThanTokenIsNotOperator = false;
-                CommaIsSeparatorStack.Pop();
-            }
+            var controlPoints = ParseTemplateValueArgument();
 
-            var greaterThan = Match(SyntaxKind.GreaterThanToken);
+            var greaterThan = MatchGreaterThanToken();
             var typeArgumentList = new TemplateArgumentListSyntax(lessThan,
                 new SeparatedSyntaxList<ExpressionSyntax>(new List<SyntaxNodeBase> { userDefinedType, comma, controlPoints }),
                 greaterThan);
@@ -161,7 +147,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         {
             var lessThan = Match(SyntaxKind.LessThanToken);
             var type = ParseType(false);
-            var greaterThan = Match(SyntaxKind.GreaterThanToken);
+            var greaterThan = MatchGreaterThanToken();
             var typeArgumentList = new TemplateArgumentListSyntax(lessThan,
                 new SeparatedSyntaxList<ExpressionSyntax>(new List<SyntaxNodeBase> { type }),
                 greaterThan);
@@ -183,7 +169,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 if (Current.Kind != SyntaxKind.GreaterThanToken)
                     arguments.Add(ParseRayQueryFlagsExpression());
 
-                var greaterThan = Match(SyntaxKind.GreaterThanToken);
+                var greaterThan = MatchGreaterThanToken();
                 templateArgumentList = new TemplateArgumentListSyntax(lessThan,
                     new SeparatedSyntaxList<ExpressionSyntax>(arguments), greaterThan);
             }
@@ -223,8 +209,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         private PredefinedObjectTypeSyntax ParseStructuredBufferType(SyntaxToken token)
         {
             var lessThan = Match(SyntaxKind.LessThanToken);
-            var type = ParseScalarOrVectorOrMatrixOrUserDefinedType();
-            var greaterThan = Match(SyntaxKind.GreaterThanToken);
+            var type = ParseArrayType(ParseScalarOrVectorOrMatrixOrUserDefinedType());
+            var greaterThan = MatchGreaterThanToken();
             var typeArgumentList = new TemplateArgumentListSyntax(lessThan,
                 new SeparatedSyntaxList<ExpressionSyntax>(new List<SyntaxNodeBase> { type }),
                 greaterThan);
@@ -235,7 +221,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
         {
             var lessThan = Match(SyntaxKind.LessThanToken);
             var type = ParseScalarOrVectorOrUserDefinedType();
-            var greaterThan = Match(SyntaxKind.GreaterThanToken);
+            var greaterThan = MatchGreaterThanToken();
             var typeArgumentList = new TemplateArgumentListSyntax(lessThan,
                 new SeparatedSyntaxList<ExpressionSyntax>(new List<SyntaxNodeBase> { type }),
                 greaterThan);
@@ -249,7 +235,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             {
                 var lessThan = Match(SyntaxKind.LessThanToken);
                 var type = ParseModifiedType();
-                var greaterThan = Match(SyntaxKind.GreaterThanToken);
+                var greaterThan = MatchGreaterThanToken();
                 templateArgumentList = new TemplateArgumentListSyntax(lessThan,
                     new SeparatedSyntaxList<ExpressionSyntax>(new List<SyntaxNodeBase> { type }),
                     greaterThan);
@@ -267,24 +253,13 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             {
                 var comma = Match(SyntaxKind.CommaToken);
 
-                ExpressionSyntax samples;
-                try
-                {
-                    CommaIsSeparatorStack.Push(true);
-                    _greaterThanTokenIsNotOperator = true;
-                    samples = ParseExpression();
-                }
-                finally
-                {
-                    _greaterThanTokenIsNotOperator = false;
-                    CommaIsSeparatorStack.Pop();
-                }
+                var samples = ParseTemplateValueArgument();
 
                 arguments.Add(comma);
                 arguments.Add(samples);
             }
 
-            var greaterThan = Match(SyntaxKind.GreaterThanToken);
+            var greaterThan = MatchGreaterThanToken();
             var typeArgumentList = new TemplateArgumentListSyntax(lessThan,
                 new SeparatedSyntaxList<ExpressionSyntax>(arguments),
                 greaterThan);
@@ -301,12 +276,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             return new ModifiedTypeSyntax(modifiers, type);
         }
 
-        private NumericTypeSyntax ParseScalarOrVectorType()
+        private TypeSyntax ParseScalarOrVectorType()
         {
             if (SyntaxFacts.IsPredefinedScalarType(Current.Kind))
                 return ParseScalarType(NextToken());
             if (SyntaxFacts.IsPredefinedVectorType(Current.Kind))
-                return ParseVectorType(NextToken());
+                return ParsePossiblyGenericVectorType(NextToken());
+            if (Current.Kind == SyntaxKind.IdentifierToken || Current.Kind == SyntaxKind.TypenameKeyword)
+                return ParseUserDefinedType();
             return ParseScalarType(InsertMissingToken(SyntaxKind.FloatKeyword));
         }
 
@@ -315,8 +292,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             if (SyntaxFacts.IsPredefinedScalarType(Current.Kind))
                 return ParseScalarType(NextToken());
             if (SyntaxFacts.IsPredefinedVectorType(Current.Kind))
-                return ParseVectorType(NextToken());
-            return ParseIdentifier();
+                return ParsePossiblyGenericVectorType(NextToken());
+            return ParseUserDefinedType();
         }
 
         private TypeSyntax ParseScalarOrVectorOrMatrixOrUserDefinedType()
@@ -324,20 +301,20 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             if (SyntaxFacts.IsPredefinedScalarType(Current.Kind))
                 return ParseScalarType(NextToken());
             if (SyntaxFacts.IsPredefinedVectorType(Current.Kind))
-                return ParseVectorType(NextToken());
+                return ParsePossiblyGenericVectorType(NextToken());
             if (SyntaxFacts.IsPredefinedMatrixType(Current.Kind))
-                return ParseMatrixType(NextToken());
-            return ParseIdentifier();
+                return ParsePossiblyGenericMatrixType(NextToken());
+            return ParseUserDefinedType();
         }
 
-        private TemplateArgumentListSyntax ParseTemplateArgumentList()
+        private TypeSyntax ParseUserDefinedType()
         {
-            SyntaxToken lessThanToken, greaterThanToken;
-            SeparatedSyntaxList<ExpressionSyntax> arguments;
-            ParseArgumentList(SyntaxKind.LessThanToken, SyntaxKind.GreaterThanToken, true,
-                out lessThanToken, out arguments, out greaterThanToken);
+            if (Current.Kind != SyntaxKind.TypenameKeyword)
+                return ParseName(IsTypeArgumentList);
 
-            return new TemplateArgumentListSyntax(lessThanToken, arguments, greaterThanToken);
+            // "typename" doesn't change the meaning of the type. It's only there to help the compiler.
+            var typenameKeyword = Match(SyntaxKind.TypenameKeyword);
+            return new ModifiedTypeSyntax(new List<SyntaxToken> { typenameKeyword }, ParseName(IsTypeArgumentList));
         }
 
         private ScalarTypeSyntax ParseScalarType(SyntaxToken token)
@@ -359,12 +336,30 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             return new ScalarTypeSyntax(tokens);
         }
 
-        private ScalarTypeSyntax ParseExpectedScalarType()
+        private TypeSyntax ParseExpectedScalarType()
         {
             if (SyntaxFacts.IsPredefinedScalarType(Current.Kind))
                 return ParseScalarType(NextToken());
 
+            // Could be a template parameter.
+            if (Current.Kind == SyntaxKind.IdentifierToken || Current.Kind == SyntaxKind.TypenameKeyword)
+                return ParseUserDefinedType();
+
             return ParseScalarType(InsertMissingToken(SyntaxKind.FloatKeyword));
+        }
+
+        private BaseVectorTypeSyntax ParsePossiblyGenericVectorType(SyntaxToken token)
+        {
+            if (token.Kind == SyntaxKind.VectorKeyword && Current.Kind == SyntaxKind.LessThanToken)
+                return ParseGenericVectorType(token);
+            return ParseVectorType(token);
+        }
+
+        private BaseMatrixTypeSyntax ParsePossiblyGenericMatrixType(SyntaxToken token)
+        {
+            if (token.Kind == SyntaxKind.MatrixKeyword && Current.Kind == SyntaxKind.LessThanToken)
+                return ParseGenericMatrixType(token);
+            return ParseMatrixType(token);
         }
 
         private GenericVectorTypeSyntax ParseGenericVectorType(SyntaxToken vectorKeyword)
@@ -373,8 +368,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 Match(SyntaxKind.LessThanToken),
                 ParseExpectedScalarType(),
                 Match(SyntaxKind.CommaToken),
-                Match(SyntaxKind.IntegerLiteralToken),
-                Match(SyntaxKind.GreaterThanToken));
+                ParseTemplateValueArgument(),
+                MatchGreaterThanToken());
         }
 
         private VectorTypeSyntax ParseVectorType(SyntaxToken typeToken)
@@ -388,10 +383,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 Match(SyntaxKind.LessThanToken),
                 ParseExpectedScalarType(),
                 Match(SyntaxKind.CommaToken),
-                Match(SyntaxKind.IntegerLiteralToken),
+                ParseTemplateValueArgument(),
                 Match(SyntaxKind.CommaToken),
-                Match(SyntaxKind.IntegerLiteralToken),
-                Match(SyntaxKind.GreaterThanToken));
+                ParseTemplateValueArgument(),
+                MatchGreaterThanToken());
         }
 
         private MatrixTypeSyntax ParseMatrixType(SyntaxToken typeToken)
@@ -442,6 +437,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             if (Current.Kind == SyntaxKind.IdentifierToken && Current.ContextualKind == SyntaxKind.IdentifierToken)
             {
                 lastTokenOfType = NextToken();
+                var hasTemplateArguments = TryScanTypeArgumentList(lastTokenOfType);
                 while (Current.Kind == SyntaxKind.ColonColonToken)
                 {
                     NextToken();
@@ -451,8 +447,18 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                         return ScanTypeFlags.NotType;
                     }
                     lastTokenOfType = NextToken();
+                    hasTemplateArguments = TryScanTypeArgumentList(lastTokenOfType);
                 }
-                result = ScanTypeFlags.TypeOrExpression;
+                if (hasTemplateArguments)
+                    lastTokenOfType = _tokens[_tokenIndex - 1];
+                result = hasTemplateArguments ? ScanTypeFlags.MustBeType : ScanTypeFlags.TypeOrExpression;
+            }
+            else if (Current.Kind == SyntaxKind.TypenameKeyword && Lookahead.Kind == SyntaxKind.IdentifierToken)
+            {
+                NextToken();
+                return ScanNonArrayType(out lastTokenOfType) != ScanTypeFlags.NotType
+                    ? ScanTypeFlags.MustBeType
+                    : ScanTypeFlags.NotType;
             }
             else if (SyntaxFacts.IsPredefinedType(Current))
             {
@@ -473,6 +479,17 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
                 {
                     NextToken();
                     // Generic type.
+                    var resetPoint = GetResetPoint();
+                    if (ScanTemplateArgumentList(true, out _))
+                    {
+                        // Keep the position.
+                        _scanStack.Pop();
+                        lastTokenOfType = _tokens[_tokenIndex - 1];
+                        return ScanTypeFlags.MustBeType;
+                    }
+                    Reset(ref resetPoint);
+
+                    // Not a valid template argument list, so skip to the end of it.
                     while (Current.Kind != SyntaxKind.EndOfFileToken)
                     {
                         NextToken();
@@ -528,6 +545,19 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             return ParseUnderlyingType(false, parentIsParameter);
         }
 
+        /// <summary>
+        /// Parses the array sizes after a type, if there are any.
+        /// </summary>
+        private TypeSyntax ParseArrayType(TypeSyntax elementType)
+        {
+            if (Current.Kind != SyntaxKind.OpenBracketToken)
+                return elementType;
+
+            var arrayRankSpecifiers = new List<ArrayRankSpecifierSyntax>();
+            ParseArrayRankSpecifiers(arrayRankSpecifiers, true);
+            return new ArrayTypeSyntax(elementType, arrayRankSpecifiers);
+        }
+
         private TypeSyntax ParseReturnType()
         {
             return ParseUnderlyingType(true, false);
@@ -541,7 +571,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             switch (Current.Kind)
             {
                 case SyntaxKind.IdentifierToken:
-                    return ParseName();
+                case SyntaxKind.TypenameKeyword:
+                    return ParseUserDefinedType();
                 case SyntaxKind.StructKeyword:
                     return ParseStructType(SyntaxKind.StructKeyword);
                 case SyntaxKind.ClassKeyword:
@@ -553,19 +584,32 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Parser
             }
         }
 
-        private NameSyntax ParseName()
+        private NameSyntax ParseName(Func<SyntaxToken, bool> isTemplateArgumentList)
         {
-            var result = ParseIdentifier() as NameSyntax;
+            var result = ParseIdentifier(isTemplateArgumentList) as NameSyntax;
 
             while (Current.Kind == SyntaxKind.ColonColonToken)
             {
                 var colonColon = Match(SyntaxKind.ColonColonToken);
-                var right = new IdentifierNameSyntax(Match(SyntaxKind.IdentifierToken));
+                var right = ParseIdentifier(isTemplateArgumentList);
 
                 result = new QualifiedNameSyntax(result, colonColon, right);
             }
 
             return result;
+        }
+
+        private IdentifierNameSyntax ParseIdentifierWithTypeArguments()
+        {
+            return ParseIdentifier(IsTypeArgumentList);
+        }
+
+        private IdentifierNameSyntax ParseIdentifier(Func<SyntaxToken, bool> isTemplateArgumentList)
+        {
+            var identifier = ParseIdentifier();
+            return isTemplateArgumentList(identifier.Name)
+                ? new IdentifierNameSyntax(identifier.Name, ParseTemplateArgumentList())
+                : identifier;
         }
 
         protected IdentifierNameSyntax ParseIdentifier()

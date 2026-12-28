@@ -9,7 +9,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding.BoundNodes
         {
             ObjectReference = objectReference;
             Field = field;
-            Type = field.ValueType;
+            Type = field.ValueType.GetUnderlyingType();
         }
 
         public override TypeSymbol Type { get; }

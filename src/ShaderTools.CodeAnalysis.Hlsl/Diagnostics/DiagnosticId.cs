@@ -66,5 +66,8 @@
         RetObjectRequired,
         ReturnExpected,
         InvalidType,
+        InvalidTemplateArgument,
+        WrongTemplateArgumentCount,
+        NotATemplate,
     }
 }

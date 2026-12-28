@@ -18,7 +18,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         protected override void VisitFunctionInvocationExpression(BoundFunctionInvocationExpression node)
         {
-            var sourceFunctionSymbol = node.Symbol as SourceFunctionSymbol;
+            var sourceFunctionSymbol = GetSourceFunction(node.Symbol, node.DependentType);
             if (sourceFunctionSymbol != null)
             {
                 if (sourceFunctionSymbol.DefinitionSyntax == null && !IsInterfaceMethod(sourceFunctionSymbol))
@@ -30,7 +30,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
 
         protected override void VisitMethodInvocationExpression(BoundMethodInvocationExpression node)
         {
-            var sourceMethodSymbol = node.Symbol as SourceFunctionSymbol;
+            var sourceMethodSymbol = GetSourceFunction(node.Symbol, node.DependentType);
             if (sourceMethodSymbol != null)
             {
                 if (sourceMethodSymbol.DefinitionSyntax == null && !IsInterfaceMethod(sourceMethodSymbol))
@@ -38,6 +38,15 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Binding
             }
 
             base.VisitMethodInvocationExpression(node);
+        }
+
+        private static SourceFunctionSymbol GetSourceFunction(FunctionSymbol symbol, TypeSymbol dependentType)
+        {
+            // For dependent calls, another overload could be used in the end.
+            if (dependentType != null)
+                return null;
+
+            return symbol?.OriginalDefinition is SourceFunctionSymbol function && !function.HasSpecializations ? function : null;
         }
 
         private static bool IsInterfaceMethod(SourceFunctionSymbol symbol)

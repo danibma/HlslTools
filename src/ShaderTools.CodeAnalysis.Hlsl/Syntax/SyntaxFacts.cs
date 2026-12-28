@@ -197,6 +197,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
                     return "in";
                 case SyntaxKind.InlineKeyword:
                     return "inline";
+                case SyntaxKind.SizeofKeyword:
+                    return "sizeof";
+                case SyntaxKind.TemplateKeyword:
+                    return "template";
+                case SyntaxKind.TypenameKeyword:
+                    return "typename";
                 case SyntaxKind.InoutKeyword:
                     return "inout";
                 case SyntaxKind.InterfaceKeyword:
@@ -1398,6 +1404,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
                 case SyntaxKind.IndicesKeyword:
                 case SyntaxKind.InKeyword:
                 case SyntaxKind.InlineKeyword:
+                case SyntaxKind.SizeofKeyword:
+                case SyntaxKind.TemplateKeyword:
+                case SyntaxKind.TypenameKeyword:
                 case SyntaxKind.InoutKeyword:
                 case SyntaxKind.InputPatchKeyword:
                 case SyntaxKind.IntKeyword:
@@ -2628,6 +2637,12 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
                     return SyntaxKind.TriangleAdjKeyword;
                 case "TriangleStream":
                     return SyntaxKind.TriangleStreamKeyword;
+                case "sizeof":
+                    return SyntaxKind.SizeofKeyword;
+                case "template":
+                    return SyntaxKind.TemplateKeyword;
+                case "typename":
+                    return SyntaxKind.TypenameKeyword;
                 case "typedef":
                     return SyntaxKind.TypedefKeyword;
                 case "uniform":
@@ -3113,7 +3128,7 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
             return ParameterDirection.In;
         }
 
-        public static bool HaveMatchingSignatures(FunctionSyntax left, FunctionSyntax right)
+        public static bool HaveMatchingSignatures(FunctionSyntax left, FunctionSyntax right, Func<FunctionSyntax, TypeSyntax, string> getTypeText = null)
         {
             // TODO: Whitespace differences will result in a false negative.
             // Instead we should do this test on FunctionSymbol objects.
@@ -3129,7 +3144,9 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Syntax
                 var leftParameter = left.ParameterList.Parameters[i];
                 var rightParameter = right.ParameterList.Parameters[i];
 
-                if (leftParameter.Type.ToStringIgnoringMacroReferences() != rightParameter.Type.ToStringIgnoringMacroReferences())
+                var leftTypeText = getTypeText?.Invoke(left, leftParameter.Type) ?? leftParameter.Type.ToStringIgnoringMacroReferences();
+                var rightTypeText = getTypeText?.Invoke(right, rightParameter.Type) ?? rightParameter.Type.ToStringIgnoringMacroReferences();
+                if (leftTypeText != rightTypeText)
                     return false;
 
                 if (leftParameter.Declarator.ArrayRankSpecifiers.Count != rightParameter.Declarator.ArrayRankSpecifiers.Count)

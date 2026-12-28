@@ -16,14 +16,30 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         public override ImmutableArray<SourceRange> Locations => ImmutableArray<SourceRange>.Empty;
         public override ImmutableArray<SyntaxNodeBase> DeclaringSyntaxNodes => ImmutableArray<SyntaxNodeBase>.Empty;
 
-        internal ArraySymbol(TypeSymbol valueType, int? dimension)
-            : base(SymbolKind.Array, $"{valueType.FullName}[{dimension?.ToString() ?? string.Empty}]", "Array of " + valueType.Name, null)
+        /// <summary>
+        /// Set if the dimension isn't known until the arguments of a template are known.
+        /// </summary>
+        internal TemplateArgument DependentDimension { get; }
+
+        internal static ArraySymbol Create(TypeSymbol valueType, int? dimension, TemplateArgument dependentDimension)
+        {
+            if (dependentDimension == null)
+                return new ArraySymbol(valueType, dimension);
+
+            return dependentDimension.Value >= 0 && dependentDimension.Value <= int.MaxValue
+                ? new ArraySymbol(valueType, (int) dependentDimension.Value)
+                : new ArraySymbol(valueType, null, dependentDimension);
+        }
+
+        internal ArraySymbol(TypeSymbol valueType, int? dimension, TemplateArgument dependentDimension = null)
+            : base(SymbolKind.Array, $"{valueType.FullName}[{dimension?.ToString() ?? dependentDimension?.Name ?? string.Empty}]", "Array of " + valueType.Name, null)
         {
             foreach (var member in CreateArrayMembers(this, valueType))
                 AddMember(member);
 
             ValueType = valueType;
             Dimension = dimension;
+            DependentDimension = dependentDimension;
         }
 
         private static IEnumerable<Symbol> CreateArrayMembers(TypeSymbol parent, TypeSymbol valueType)
@@ -35,7 +51,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         {
             return base.Equals(other) 
                 && Equals(ValueType, other.ValueType) 
-                && Dimension == other.Dimension;
+                && Dimension == other.Dimension
+                && Equals(DependentDimension, other.DependentDimension);
         }
 
         public override bool Equals(object obj)

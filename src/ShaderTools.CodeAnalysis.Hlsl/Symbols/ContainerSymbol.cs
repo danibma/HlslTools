@@ -17,6 +17,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         {
             get
             {
+                var members = GetMemberList();
+                if (!ReferenceEquals(members, _members))
+                    return members.ToImmutableArray();
+
                 if (_membersArray == ImmutableArray<Symbol>.Empty)
                     _membersArray = _members.ToImmutableArray();
                 return _membersArray;
@@ -46,8 +50,10 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         public virtual IEnumerable<T> LookupMembers<T>(string name)
             where T : Symbol
         {
-            return _members.Where(x => x is T && x.Name == name).OfType<T>();
+            return GetMemberList().Where(x => x is T && x.Name == name).OfType<T>();
         }
+
+        private protected virtual IReadOnlyList<Symbol> GetMemberList() => _members;
 
         internal void AddMember(Symbol member)
         {

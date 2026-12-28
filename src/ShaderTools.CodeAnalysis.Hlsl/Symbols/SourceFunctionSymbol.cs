@@ -28,6 +28,11 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
         public List<FunctionDeclarationSyntax> DeclarationSyntaxes { get; }
         public FunctionDefinitionSyntax DefinitionSyntax { get; internal set; }
 
+        /// <summary>
+        /// True if there is a specialization of this template function. It can be used even if the template itself has no body.
+        /// </summary>
+        internal bool HasSpecializations { get; set; }
+
         public override SyntaxTreeBase SourceTree { get; }
 
         public override ImmutableArray<SourceRange> Locations

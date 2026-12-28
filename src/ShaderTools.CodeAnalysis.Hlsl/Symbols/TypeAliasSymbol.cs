@@ -17,7 +17,20 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Symbols
             Locations = ImmutableArray.Create(syntax.Identifier.SourceRange);
             SourceTree = syntax.SyntaxTree;
             DeclaringSyntaxNodes = ImmutableArray.Create((SyntaxNodeBase) syntax);
+            OriginalDefinition = this;
         }
+
+        internal TypeAliasSymbol(TypeAliasSymbol original, TypeSymbol valueType)
+            : base(SymbolKind.TypeAlias, original.Name, string.Empty, null)
+        {
+            ValueType = valueType;
+            Locations = original.Locations;
+            SourceTree = original.SourceTree;
+            DeclaringSyntaxNodes = original.DeclaringSyntaxNodes;
+            OriginalDefinition = original.OriginalDefinition;
+        }
+
+        public override Symbol OriginalDefinition { get; }
 
         public TypeSymbol ValueType { get; }
 

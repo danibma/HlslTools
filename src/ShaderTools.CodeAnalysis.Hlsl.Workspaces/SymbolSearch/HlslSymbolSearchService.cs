@@ -5,6 +5,7 @@ using System.Linq;
 using Microsoft.CodeAnalysis.Host.Mef;
 using ShaderTools.CodeAnalysis.Compilation;
 using ShaderTools.CodeAnalysis.Hlsl.Compilation;
+using ShaderTools.CodeAnalysis.Hlsl.Symbols;
 using ShaderTools.CodeAnalysis.Hlsl.Syntax;
 using ShaderTools.CodeAnalysis.Symbols;
 using ShaderTools.CodeAnalysis.SymbolSearch;
@@ -40,8 +41,16 @@ namespace ShaderTools.CodeAnalysis.Hlsl.SymbolSearch
 
             return (from n in syntaxTreeRoot.DescendantNodes()
                    from s in GetSymbolSpans((SemanticModel) semanticModel, (SyntaxNode) n)
-                   where s.Symbol.Equals(symbol)
+                   where GetOriginalDefinition(s.Symbol).Equals(GetOriginalDefinition(symbol))
                    select s).ToImmutableArray();
+        }
+
+        /// <summary>
+        /// All uses of a template are usages of the same symbol, whatever the arguments are.
+        /// </summary>
+        private static ISymbol GetOriginalDefinition(ISymbol symbol)
+        {
+            return (symbol as Symbol)?.OriginalDefinition ?? symbol;
         }
 
         private static IEnumerable<SymbolSpan> GetSymbolSpans(SemanticModel semanticModel, SyntaxNode node)
@@ -60,6 +69,14 @@ namespace ShaderTools.CodeAnalysis.Hlsl.SymbolSearch
                 case SyntaxKind.StructType:
                 {
                     var expression = (StructTypeSyntax) node;
+                    var symbol = semanticModel.GetDeclaredSymbol(expression);
+                    if (symbol != null && expression.Name != null)
+                        yield return SymbolSpan.CreateDefinition(symbol, expression.Name.SourceRange, expression.Name.FileSpan);
+                    break;
+                }
+                case SyntaxKind.TemplateParameter:
+                {
+                    var expression = (TemplateParameterSyntax) node;
                     var symbol = semanticModel.GetDeclaredSymbol(expression);
                     if (symbol != null && expression.Name != null)
                         yield return SymbolSpan.CreateDefinition(symbol, expression.Name.SourceRange, expression.Name.FileSpan);

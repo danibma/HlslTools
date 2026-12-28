@@ -45,6 +45,8 @@ namespace ShaderTools.CodeAnalysis.Hlsl.Structure
                 case InterfaceTypeSyntax i:
                     hintStartToken = i.InterfaceKeyword;
                     break;
+                case StructTypeSyntax s when s.IsForwardDeclaration:
+                    return;
                 case StructTypeSyntax s:
                     hintStartToken = s.StructKeyword;
                     break;
